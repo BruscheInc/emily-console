@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.81
+- Ticket lists: when nothing is waiting on a reply, the Pending tab now says "All caught up" across the list instead of a tiny "No pending tickets here" squeezed into the first column (it looked like the page hadn't loaded). Loading and error messages are centered the same way.
+
 ## 0.0.80
 - Claude connector: new "redraft" action — asks Emily for a new draft on a ticket with guidance (same as "Ask her to draft again"). Nothing is sent; the draft and anything she stages still wait for approval.
 

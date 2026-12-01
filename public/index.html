@@ -1255,7 +1255,7 @@ function chipsFor(t){
 let STUCK_STATE="open";
 let _listSig="";
 async function loadList(force,silent){
-  const el=$("list"); if(force){el.innerHTML='<tr><td colspan="7" class="empty">Loading…</td></tr>';_listSig="";SEL.clear();syncBulk();}
+  const el=$("list"); if(force){el.innerHTML='<tr><td colspan="20" class="empty" style="text-align:center;padding:48px 16px">Loading…</td></tr>';_listSig="";SEL.clear();syncBulk();}
   $("viewtitle").textContent=VIEW_TITLES[VIEW]||VIEW; document.querySelector(".lh1").style.display=VIEW==="home"?"none":"";
   const isStuck=/^orders_/.test(VIEW)||/^rv_/.test(VIEW)||/^ly_/.test(VIEW)||VIEW==="home"||VIEW==="stuck"||VIEW==="undelivered"||VIEW==="pickup"||VIEW==="activity"||VIEW==="emily_replies"||VIEW==="returns"||VIEW==="loop_returns"||VIEW==="returns_items"||VIEW==="returns_analytics"||VIEW==="claims";
   document.querySelector(".lh2").style.display=isStuck?"none":"";
@@ -1284,7 +1284,7 @@ async function loadList(force,silent){
     $("showing").textContent=TOTAL?`Showing ${from}–${to} of ${TOTAL.toLocaleString()}`:"";
     $("pageinfo").textContent=TOTAL?`Page ${Math.floor(OFFSET/PAGE)+1} of ${Math.max(1,Math.ceil(TOTAL/PAGE))}`:"";
     $("prevpg").disabled=OFFSET<=0; $("nextpg").disabled=OFFSET+PAGE>=TOTAL;
-    if(!tickets.length){el.innerHTML='<tr><td colspan="7" class="empty">No '+TAB+' tickets here.</td></tr>';syncBulk();return;}
+    if(!tickets.length){el.innerHTML='<tr><td colspan="20" class="empty" style="text-align:center;padding:48px 16px">'+(TAB==="pending"?'<div style="font-size:28px;line-height:1">🎉</div><div style="font-weight:700;margin-top:8px">All caught up</div><div style="color:var(--mute,#77737F);margin-top:4px">No customer is waiting on a reply here. Answered tickets are under Sent.</div>':'No '+TAB+' tickets here.')+'</td></tr>';syncBulk();return;}
     el.innerHTML=tickets.map(t=>`<tr class="row ${CUR===t.id?"on":""} ${SEL.has(t.id)?"sel":""}" onclick="openTicket(${t.id})">
       <td class="c-ck" onclick="event.stopPropagation()"><input type="checkbox" ${SEL.has(t.id)?"checked":""} onclick="selOne(${t.id},this.checked)"></td>
       <td class="c-req"><div class="req"><span class="av" style="background:${avColor(t.customer.email||t.customer.name)}">${esc(initials(t.customer.name||t.customer.email))}</span><div><div class="nm">${esc(t.customer.name||t.customer.email||"Unknown")}</div><div class="em">${esc(t.customer.name&&t.customer.email&&t.customer.name!==t.customer.email?t.customer.email:(t.brand||"").toUpperCase())}</div></div></div></td>
@@ -1295,7 +1295,7 @@ async function loadList(force,silent){
       <td class="c-last ${t.unread?"unread":""}">${fmt(t.last)}</td>
     </tr>`).join("");
     syncBulk();
-  }catch(e){el.innerHTML='<tr><td colspan="7" class="empty">Couldn\'t load tickets.</td></tr>';}
+  }catch(e){el.innerHTML='<tr><td colspan="20" class="empty" style="text-align:center;padding:48px 16px">Couldn\'t load tickets. Click Refresh to try again.</td></tr>';}
 }
 // Requester avatar: initials on a steady color picked from the email, like a help desk.
 const AV_COLORS=["#E8833A","#2F7BF5","#17A673","#9B51E0","#D9534F","#0EA5A4","#C9821A","#5468D4","#B5487A","#4F8A3B"];
