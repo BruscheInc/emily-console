@@ -454,6 +454,8 @@ app.post("/api/status", async (req, res) => {
     await db(`UPDATE hd_tickets SET status=$2, updated_at=now(), reopened_at=CASE WHEN $2='open' THEN now() ELSE NULL END WHERE id=$1`, [id, status]);
     await db(`INSERT INTO hd_events (ticket_id,kind,detail,user_name) VALUES ($1,'status',$2,$3)`, [id, status === "open" ? "reopened — back to Pending" : status, who]);
     slackPost(`${status === "closed" ? "✅ Closed" : "↩️ Reopened"} ticket ${id} · by ${who}`);
+    // Closing a ticket drops any refund/cancel/edit/credit Emily proposed on it that nobody approved.
+    if (status === "closed") await require("./emily").dropStagedActions(String(id), who, "Ticket closed — nothing was done").catch(() => {});
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -467,6 +469,7 @@ app.post("/api/status/bulk", async (req, res) => {
     const who = actorOf(req);
     const r = await db(`UPDATE hd_tickets SET status=$2, updated_at=now(), reopened_at=CASE WHEN $2='open' THEN now() ELSE NULL END WHERE id = ANY($1::bigint[]) AND status IS DISTINCT FROM $2 RETURNING id`, [list, status]);
     for (const x of r.rows) await db(`INSERT INTO hd_events (ticket_id,kind,detail,user_name) VALUES ($1,'status',$2,$3)`, [x.id, status === "open" ? "reopened — back to Pending (bulk)" : "closed (bulk)", who]);
+    if (status === "closed") for (const x of r.rows) await require("./emily").dropStagedActions(String(x.id), who, "Ticket closed — nothing was done").catch(() => {});
     if (r.rows.length) slackPost(`${status === "closed" ? "✅ Closed" : "↩️ Reopened"} ${r.rows.length} ticket${r.rows.length === 1 ? "" : "s"} at once · by ${who}`);
     res.json({ ok: true, changed: r.rows.length });
   } catch (e) { res.status(500).json({ error: e.message }); }

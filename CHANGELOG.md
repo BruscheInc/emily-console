@@ -3,6 +3,11 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.82 — 2026-12-02
+- Skipping Emily's draft or closing a ticket now drops any refund, cancel, order edit or store credit she proposed on it. Before, those stayed in the approval list and could be approved by mistake later.
+- Order edit proposals show the product name instead of "undefined".
+- Shopify errors that come back as plain text (like a bad token) no longer crash the shipment scan and FAQ check.
+
 ## 0.0.82
 - **Garment specs for Monogram.** The tech-pack measurements Emily uses are now readable by Monogram (Brusche's ad tool), so AI ad images match each product's real fit and lengths. Read-only, and it only answers with the Claude connector key. The Claude connector also gets a "garment specs" action.
 

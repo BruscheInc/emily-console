@@ -173,7 +173,7 @@ async function storeGraphQL(st, query, variables) {
   const j = await res.json();
   if (j.errors) {
     // A missing access scope reads as a plain sentence instead of a JSON dump: say which scope and where to add it.
-    const denied = j.errors.map((e) => (e.message || "").match(/Requires `([a-z_]+)` access scope/)).find(Boolean);
+    const denied = (Array.isArray(j.errors) ? j.errors : []).map((e) => (e.message || "").match(/Requires `([a-z_]+)` access scope/)).find(Boolean);
     if (denied) throw new Error(`${st.brand}: the Emily Shopify app doesn't have the "${denied[1]}" permission yet. In Shopify admin → Settings → Apps and sales channels → Develop apps → the Emily app → Configuration → Admin API scopes, tick ${denied[1]}, save, then restart Buzzin.`);
     throw new Error(`${st.brand}: ${JSON.stringify(j.errors).slice(0, 200)}`);
   }
@@ -621,7 +621,7 @@ async function setTodo(draftId, index, state, who) {
 // Actions left over from an older draft on the same ticket are stale once a newer draft is sent or the ticket is
 // redrafted (e.g. a $24.99 credit card next to the corrected $22.74 one) — retire them so nobody applies both.
 // all=true: every still-staged action on the ticket (redraft). Otherwise only those staged before the previous draft.
-async function supersedeStale(ticketId, who, { all = false } = {}) {
+async function supersedeStale(ticketId, who, { all = false, reason = null } = {}) {
   if (!pool || !ticketId) return 0;
   try {
     let cutoff = null;
@@ -629,11 +629,12 @@ async function supersedeStale(ticketId, who, { all = false } = {}) {
       const prev = (await db(`SELECT created_at FROM emily_drafts WHERE ticket_id=$1 ORDER BY id DESC OFFSET 1 LIMIT 1`, [String(ticketId)])).rows[0];
       if (!prev) return 0; cutoff = prev.created_at;
     }
-    const rows = (await db(`UPDATE emily_actions SET status='superseded', decided_by=$2, decided_at=now(), result='Replaced by a newer draft on this ticket'
-      WHERE ticket_id=$1 AND status='staged' ${cutoff ? "AND created_at <= $3" : ""} RETURNING id, title`, cutoff ? [String(ticketId), who || "Emily", cutoff] : [String(ticketId), who || "Emily"])).rows;
+    const why = reason || "Replaced by a newer draft on this ticket";
+    const rows = (await db(`UPDATE emily_actions SET status='superseded', decided_by=$2, decided_at=now(), result=$3
+      WHERE ticket_id=$1 AND status='staged' ${cutoff ? "AND created_at <= $4" : ""} RETURNING id, title`, cutoff ? [String(ticketId), who || "Emily", why, cutoff] : [String(ticketId), who || "Emily", why])).rows;
     for (const r of rows) {
       const p = pendingAct.get(r.id); pendingAct.delete(r.id);
-      if (p && p.ts && app) { try { await app.client.chat.update({ channel: APPROVALS_CH, ts: p.ts, text: "Replaced", blocks: [{ type: "section", text: { type: "mrkdwn", text: `↪️ *Replaced by a newer draft* — ${r.title}. Nothing was done.` } }] }); } catch (_) {} }
+      if (p && p.ts && app) { try { await app.client.chat.update({ channel: APPROVALS_CH, ts: p.ts, text: "Replaced", blocks: [{ type: "section", text: { type: "mrkdwn", text: `↪️ *${reason ? reason.replace(/ — .*$/, "") : "Replaced by a newer draft"}* — ${r.title}. Nothing was done.` } }] }); } catch (_) {} }
       await core.audit({ ticketId, kind: "action-superseded", detail: r.title, who: who || "Emily", target: r.id }).catch(() => {});
     }
     return rows.length;
@@ -1471,7 +1472,7 @@ async function shopifyProposeOrderEdit(input) {
   if (!remove.length && !add.length) return { error: "Say what to remove and/or add (sku + quantity)." };
   for (const r of remove) { const li = o.items.find((x) => (r.sku && String(x.sku || "").toLowerCase() === String(r.sku).toLowerCase()) || (r.title && x.title.toLowerCase() === String(r.title).toLowerCase())); if (!li) return { error: `"${r.sku || r.title}" isn't on order ${o.name} — use the exact sku from shopify_lookup_order.` }; }
   const adds = [];
-  for (const a of add) { if (!a.sku && !a.variant_id) return { error: "Each item to add needs a sku." }; try { const chk = await shopifyCheckStock(a.sku, o.store); const v = Array.isArray(chk) ? chk.flatMap((p) => (p.variants || []).map((x) => ({ ...x, product: p.title }))).find((x) => x.sku === a.sku) : null; if (v && !v.in_stock) return { note: `${v.product} (${v.size}) — SKU ${a.sku} — is OUT of stock; pick another item.` }; adds.push(`${a.quantity || 1}× ${v ? `${v.product} (${v.size})` : a.sku}`); } catch (_) { adds.push(`${a.quantity || 1}× ${a.sku}`); } }
+  for (const a of add) { if (!a.sku && !a.variant_id) return { error: "Each item to add needs a sku." }; try { const chk = await shopifyCheckStock(a.sku, o.store); const v = Array.isArray(chk) ? chk.flatMap((p) => (p.variants || []).map((x) => ({ ...x, product: p.product || p.title }))).find((x) => x.sku === a.sku) : null; if (v && !v.in_stock) return { note: `${v.product} (${v.size}) — SKU ${a.sku} — is OUT of stock; pick another item.` }; adds.push(`${a.quantity || 1}× ${v ? `${v.product || a.sku} (${v.size})` : a.sku}`); } catch (_) { adds.push(`${a.quantity || 1}× ${a.sku}`); } }
   const summary = `✏️ Edit order ${o.name} (${o.store}):${remove.length ? `\nRemove: ${remove.map((r) => `${r.quantity || "all"}× ${r.sku || r.title}`).join(", ")}` : ""}${add.length ? `\nAdd: ${adds.join(", ")}` : ""}\nThe customer is not charged anything extra; if the new item is cheaper the difference is refunded.${input.reason ? `\nReason: ${input.reason}` : ""}`;
   await stageAction({ kind: "shopify_propose_order_edit", input, title: `Order edit — ${o.name} (${o.store})`, summary, ticketId: input.ticket_id,
     exec: async () => await editOrder(o, { remove, add, reason: input.reason, who: "Emily", refundDifference: input.refund_difference !== false }) });
@@ -2310,6 +2311,8 @@ async function decide({ ticketId, action, text, who, applyActions = [], override
   if (action === "skip") {
     await core.addTags(id, ["emily-skip-manual"]);
     await recordOutcome(id, "skipped", null, who);
+    // A skipped draft's refund/cancel/edit/credit proposals are dropped too, so nobody approves them later by mistake.
+    await supersedeStale(id, who, { all: true, reason: "Draft skipped — nothing was done" });
     await updateCard(d, "Skipped", [{ type: "section", text: { type: "mrkdwn", text: `🗑 *Skipped* · ticket ${id} · by ${who}` } }]);
     return { ok: true };
   }
@@ -2731,4 +2734,4 @@ async function start() {
   console.log(`🧰 Emily tools (${TOOLS.length}): ${TOOLS.map((t) => t.name).join(", ")}`);
   console.log(`🏬 Shopify stores (${STORES.length}): ${STORES.map((s) => s.brand).join(" · ") || "NONE"} · ShipStation: ${shipstationConfigured() ? "keys set" : "off"}`);
 }
-module.exports = { ordersList, orderCounts, orderFull, findAnything, stageAction, claimsKit: () => ({ anthropic, model: CLAUDE_MODEL, storeGraphQL, orderDetail, cancelOrder, refundOrder, issueStoreCredit, findCustomer, prepareReplacement, createReplacementOrder, applyAddressChange, ssV2Track, carrierFromNumber, customerHistory }), STORES, storeToken, storeForPrefix, composeEmail, __test: { applyPolicyPatches: () => applyPolicyPatches(), propose: (i) => shopifyProposeDiscount(i), forget: () => pendingAct.clear(), oosAlreadyHandled, editOrder, refreshOrderCache, prepareReplacement, createReplacementOrder }, start, decide, onHumanReply, handleTicket, customerHistory, customerProfile, orderDetail, applyOrderAction, shopifyLookupOrder, listActions, applyAction, dismissAction, fillPlaceholders, setTodo, pendingFiles, markFilesSent, scanStuck, listStuck, stuckCounts, setStuckState, emailStuckCustomer, stuckEmailTemplate, stuckOptions, stuckOffer, verifyWatch, carrierFromNumber };
+module.exports = { dropStagedActions: (id, who, reason) => supersedeStale(id, who, { all: true, reason }), ordersList, orderCounts, orderFull, findAnything, stageAction, claimsKit: () => ({ anthropic, model: CLAUDE_MODEL, storeGraphQL, orderDetail, cancelOrder, refundOrder, issueStoreCredit, findCustomer, prepareReplacement, createReplacementOrder, applyAddressChange, ssV2Track, carrierFromNumber, customerHistory }), STORES, storeToken, storeForPrefix, composeEmail, __test: { applyPolicyPatches: () => applyPolicyPatches(), propose: (i) => shopifyProposeDiscount(i), forget: () => pendingAct.clear(), oosAlreadyHandled, editOrder, refreshOrderCache, prepareReplacement, createReplacementOrder }, start, decide, onHumanReply, handleTicket, customerHistory, customerProfile, orderDetail, applyOrderAction, shopifyLookupOrder, listActions, applyAction, dismissAction, fillPlaceholders, setTodo, pendingFiles, markFilesSent, scanStuck, listStuck, stuckCounts, setStuckState, emailStuckCustomer, stuckEmailTemplate, stuckOptions, stuckOffer, verifyWatch, carrierFromNumber };
