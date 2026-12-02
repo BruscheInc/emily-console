@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.82
+- **Garment specs for Monogram.** The tech-pack measurements Emily uses are now readable by Monogram (Brusche's ad tool), so AI ad images match each product's real fit and lengths. Read-only, and it only answers with the Claude connector key. The Claude connector also gets a "garment specs" action.
+
 ## 0.0.81
 - Ticket lists: when nothing is waiting on a reply, the Pending tab now says "All caught up" across the list instead of a tiny "No pending tickets here" squeezed into the first column (it looked like the page hadn't loaded). Loading and error messages are centered the same way.
 

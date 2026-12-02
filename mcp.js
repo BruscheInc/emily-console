@@ -28,6 +28,20 @@ module.exports = function mountMcp(app, deps = {}) {
   }
   const tokenFrom = (req) => req.params.token || req.query.key || (req.headers.authorization || "").replace(/^Bearer /i, "");
 
+  /* ---------------- garment specs (tech packs) ---------------- */
+  function specsFor(name) {
+    const { SPECS } = require("./garment-specs");
+    const q = String(name || "").toLowerCase().trim();
+    const list = q ? SPECS.filter((s) => s.name.toLowerCase().includes(q)) : SPECS;
+    return { unit: "cm", widths: "measured flat (one side)", specs: list };
+  }
+  // Monogram (Brusche's ad tool) reads the same specs over HTTPS with the connector token, so images match the tech packs.
+  app.get("/api/garment-specs", (req, res) => {
+    if (!process.env.BUZZIN_MCP_TOKEN) return res.status(404).json({ error: "not enabled" });
+    if (!tokenOk(tokenFrom(req))) return res.status(401).json({ error: "unauthorized" });
+    res.json(specsFor(req.query.name));
+  });
+
   /* ---------------- helpers ---------------- */
   const cut = (s, n = MAX_BODY) => { s = String(s || ""); return s.length > n ? s.slice(0, n) + `… [${s.length - n} more characters]` : s; };
   const ticketId = (v) => { const n = Number(String(v || "").replace(/[^\d]/g, "")); if (!n) throw new Error("ticket id is required (a number like 9000000517)"); return n; };
@@ -139,6 +153,13 @@ module.exports = function mountMcp(app, deps = {}) {
       inputSchema: { type: "object", properties: { key: { type: "string" } } },
       annotations: { readOnlyHint: true },
       run: (a) => policies(a.key),
+    },
+    {
+      name: "buzzin_garment_specs",
+      description: "Read the garment tech-pack measurements (cm, per size, widths measured flat) for every Larkspur product type: kids' footies, rompers, convertible one pieces, sleep bags, pajamas, and adult pajamas/lounge sets. Optional name filter (e.g. 'footie', 'romper').",
+      inputSchema: { type: "object", properties: { name: { type: "string" } } },
+      annotations: { readOnlyHint: true },
+      run: (a) => specsFor(a.name),
     },
     {
       name: "buzzin_list_chats",
