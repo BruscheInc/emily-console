@@ -555,7 +555,7 @@ app.get("/api/emily/settings", async (req, res) => {
     const r = await db(`SELECT key, value, updated_by, updated_at FROM emily_settings`);
     const o = {}; for (const x of r.rows) o[x.key] = { value: x.value, updated_by: x.updated_by, updated_at: x.updated_at };
     if (!o.auto_send) o.auto_send = { value: { enabled: false, intents: ["tracking", "subscription", "sizing_care", "returns_info", "policy_info"] } };
-    if (!o.portal_auto) o.portal_auto = { value: { enabled: true } };
+    if (!o.portal_auto) o.portal_auto = { value: { enabled: false } };
     res.json(o);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

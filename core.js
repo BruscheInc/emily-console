@@ -971,6 +971,7 @@ const htmlify = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt
 // A brand-new outbound conversation (the warehouse's out-of-stock notice). Creates the ticket here first
 // so the customer's reply threads straight back onto it.
 async function sendNewEmail({ mailbox, to, subject, text, html: htmlIn, who, tags, name }) {
+  if (!htmlIn) htmlIn = richHtml(text);   // make links clickable (address-verification, out-of-stock emails, etc.) — same as replies
   const brand = brandForAddress(mailbox);
   const connected = (await db(`SELECT 1 FROM hd_mailboxes WHERE lower(address)=lower($1) AND refresh_token IS NOT NULL`, [mailbox])).rows.length > 0;
   const id = (await db(`SELECT nextval('hd_local_ticket_seq')::bigint AS id`)).rows[0].id;
