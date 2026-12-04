@@ -541,7 +541,9 @@ async function list({ status, store, q, source, limit = 300 } = {}) {
   args.push(Math.min(Number(limit) || 300, 1000));
   const order = source === "loop" ? `CASE status WHEN 'needs_attention' THEN 0 WHEN 'delivered' THEN 1 WHEN 'in_transit' THEN 2 WHEN 'label_created' THEN 3 ELSE 4 END, created_at DESC` : "created_at DESC";
   const r = await db(`SELECT * FROM hd_returns ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT $${args.length}`, args);
-  return r.rows.map(rowToRec);
+  const s = await settings();
+  // Attach a direct label link so staff can open the prepaid label from the Returns page (no need to dig up the ticket).
+  return r.rows.map(rowToRec).map((x) => ({ ...x, label_url: x.status === "cancelled" || x.source === "loop" ? null : `${linkBase(x.store, s)}/returns/label/${x.id}/${labelToken(x.id)}` }));
 }
 // Money totals only count real returns since the last stats reset; voided (cancelled) labels cost nothing.
 const STATS_WHERE = `created_at >= $1 AND COALESCE((data->>'test_label')::boolean, false) = false`;
