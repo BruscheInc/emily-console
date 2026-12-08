@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.83 — 2026-12-08
+- Fixed the "Open label" icon showing as a solid square. The icon was missing from Buzzin's icon set.
+
 ## 0.0.82 — 2026-12-02
 - Skipping Emily's draft or closing a ticket now drops any refund, cancel, order edit or store credit she proposed on it. Before, those stayed in the approval list and could be approved by mistake later.
 - Order edit proposals show the product name instead of "undefined".
