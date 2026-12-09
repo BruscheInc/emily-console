@@ -319,7 +319,9 @@ async function tick() {
       } catch (e) { console.error(`campaign ${r.campaign_id} → ${r.profile_id}:`, e.message); await db(`UPDATE mk_campaign_recipients SET status='error', note=$4 WHERE campaign_id=$1 AND profile_id=$2 AND round=$3`, [r.campaign_id, r.profile_id, r.round, e.message]).catch(() => {}); }
     };
     while (Date.now() - t0 < 50e3) {
-      const due = (await db(`SELECT r.* FROM mk_campaign_recipients r JOIN mk_campaigns c ON c.id=r.campaign_id AND c.status='sending' WHERE r.status='queued' AND r.due_at <= now() ORDER BY r.due_at LIMIT $1`, [rate * 10])).rows;
+      // Take turns between campaigns sending at the same time, so a big email blast doesn't hold up a text campaign started a few minutes later.
+      const due = (await db(`SELECT * FROM (SELECT r.*, row_number() OVER (PARTITION BY r.campaign_id ORDER BY r.due_at) rn FROM mk_campaign_recipients r JOIN mk_campaigns c ON c.id=r.campaign_id AND c.status='sending'
+        WHERE r.status='queued' AND r.due_at <= now()) x WHERE rn <= $1 ORDER BY rn, due_at LIMIT $1`, [rate * 10])).rows;
       if (!due.length) break;
       for (let k = 0; k < due.length && Date.now() - t0 < 50e3; k += rate) {
         const s0 = Date.now();
