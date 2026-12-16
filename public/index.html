@@ -1460,13 +1460,14 @@ function emilyCard(d){
     </div>
     <div class="ebody">
     <textarea id="edraft-raw" hidden>${esc(e.draft||"")}</textarea><div id="edraft" style="white-space:pre-wrap;font-size:14px;line-height:1.5;margin-bottom:10px">${esc(e.draft||"").replace(/\{\{\s*(DISCOUNT_)?CODE\s*\}\}/gi,'<mark class="ph">code — created when you approve</mark>')}</div>
-    ${actionsBlock(d)}${todoBlock(d)}${(d.pending_files||[]).length?`<div class="acts-em" style="border-color:#158048"><div class="acts-h" style="color:#158048">Attached to your reply</div>${d.pending_files.map(f=>`<div class="act"><span class="t"><b>📎 ${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(f.name)}</a>`:esc(f.name)}</b><small>goes out with the next reply on this ticket${f.url?" · click to open":""}</small></span></div>`).join("")}</div>`:""}
+    ${actionsBlock(d)}${todoBlock(d)}<div id="attlist-e" class="attlist">${attChips(d.id,d.pending_files)}</div>
     </div>
     <div class="efoot">
       <button class="btn" id="eapprove" onclick="emilyApproveOrSend(${d.id})">✅ Approve &amp; send</button>
       <button class="btn sec" id="eeditbtn" onclick="emilyEditInline(${d.id})">✏️ Edit first</button>
       <button class="btn sec" onclick="emilyRedraftPrompt(${d.id})">🔁 Redraft with notes</button>
       <button class="btn sec" onclick="emilyDecide(${d.id},'skip')">🗑 Skip</button>
+      <label class="btn sec" id="attbtn-e" title="Attach an image, label or PDF — it goes out with this reply" style="cursor:pointer"><i class="ti ti-paperclip"></i> Attach<input type="file" multiple style="display:none" onchange="attachFiles(${d.id},this)"></label>
       ${(d.emily_actions||[]).some(a=>a.status==="staged")||(e.todo||[]).length?`<span style="margin-left:auto;align-self:center;font-size:12px;color:#8A8794">scroll the draft for proposed actions &amp; to-dos</span>`:""}
     </div>
   </div>`;
@@ -2716,10 +2717,10 @@ function attChips(id,files){
   const fs=files||[]; if(!fs.length) return "";
   return `<div class="attnote">Goes out with the next reply:</div>`+fs.map(f=>`<span class="attchip" title="${esc(f.name)}"><i class="ti ${/^image\//.test(f.content_type||"")?"ti-photo":/pdf/.test(f.content_type||"")||/\.pdf$/i.test(f.name||"")?"ti-file-type-pdf":"ti-file"}"></i> ${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(f.name)}</a>`:esc(f.name)}${f.size?` <small>${fsize(f.size)}</small>`:""}${f.staged?` <button title="Remove" onclick="removeAttachment(${id},'${esc(f.file_id)}')">×</button>`:` <small>(from Emily's action)</small>`}</span>`).join("");
 }
-async function refreshAttachments(id){ try{ const d=await api("/api/ticket/"+id); const el=$("attlist"); if(el) el.innerHTML=attChips(id,d.pending_files); }catch(e){} }
+async function refreshAttachments(id){ try{ const d=await api("/api/ticket/"+id); for(const k of ["attlist","attlist-e"]){ const el=$(k); if(el) el.innerHTML=attChips(id,d.pending_files); } }catch(e){} }
 async function attachFiles(id,input){
   const files=[...input.files]; input.value=""; if(!files.length) return;
-  const lab=$("attbtn"); if(lab) lab.style.opacity=.5;
+  const labs=[$("attbtn"),$("attbtn-e")].filter(Boolean); labs.forEach(l=>l.style.opacity=.5);
   for(const f of files){
     if(f.size>15*1048576){ toast(`${f.name} is over 15 MB`,true); continue; }
     try{ const u="/api/ticket/"+id+"/attach?key="+encodeURIComponent(KEY);
@@ -2727,7 +2728,7 @@ async function attachFiles(id,input){
       if(r.error) throw new Error(r.error); toast(`Attached ${f.name}`);
     }catch(e){ toast(e.message||"Upload failed",true); }
   }
-  if(lab) lab.style.opacity=1; refreshAttachments(id);
+  labs.forEach(l=>l.style.opacity=1); refreshAttachments(id);
 }
 async function removeAttachment(id,fid){ try{ await api(`/api/ticket/${id}/attach/${fid}/remove`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); }catch(e){} refreshAttachments(id); }
 function closeThread(){document.body.classList.remove("viewing","rail-open");CUR=null;loadList();}

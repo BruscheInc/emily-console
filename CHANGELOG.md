@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.86 — 2026-12-16
+- Emily's suggested reply now has an Attach button, so you can add images, labels or PDFs while approving or editing her draft. Attached files show under the draft and can be removed before sending.
+
 ## 0.0.85 — 2026-12-16
 - Returns: new Edit button on each open return. Switch between refund to original payment and store credit, and change or remove the return shipping deduction. Applies when the refund goes out and is logged in the return's history.
 
