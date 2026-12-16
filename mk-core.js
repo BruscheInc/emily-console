@@ -144,6 +144,13 @@ async function setConsent(profile, channel, state, { source, detail, wording, at
   // dated opt-in from Shopify or Klaviyo that happened after they unsubscribed. An import with no date never re-subscribes anyone.
   if (curState === "unsubscribed" && state === "subscribed" && !/^form/.test(source || "") && !(at && curAt && new Date(at) > curAt)) return false;
   if (state !== "stopped" && curAt && curAt > when && curState !== "never") return false;   // an older record never overrides a newer one
+  // The profile can say "never" while its history holds an opt-out (e.g. carried over in a merge). The history wins:
+  // only the person themselves (form / JOIN) or an opt-in dated after that opt-out can subscribe them again.
+  if (state === "subscribed" && !/^form/.test(source || "")) {
+    const last = (await db(`SELECT state, at FROM mk_consent_log WHERE profile_id=$1 AND channel=$2 ORDER BY at DESC, id DESC LIMIT 1`, [profile.id, channel])).rows[0];
+    if (last && last.state === "stopped") return false;
+    if (last && last.state === "unsubscribed" && !(at && new Date(at) > new Date(last.at))) return false;
+  }
   await db(`UPDATE mk_profiles SET ${col}=$2, ${atCol}=$3, updated_at=now() WHERE id=$1`, [profile.id, state, when]);
   await db(`INSERT INTO mk_consent_log (profile_id, channel, state, previous, source, detail, wording, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [profile.id, channel, state, curState, source || null, detail || null, wording || null, when]);
@@ -615,6 +622,23 @@ async function track(store, type, { profileId, email, phone, at, value, props, s
   return r.rows[0] ? r.rows[0].id : null;
 }
 
+/** One-time: profiles whose latest consent history entry is an opt-out but show subscribed — put them back to the opt-out. */
+async function optoutRepair2() {
+  if (await core.syncGet("optout_fix_v2").catch(() => null)) return;
+  let total = 0;
+  for (const ch of ["email", "sms"]) {
+    const col = ch === "sms" ? "sms_consent" : "email_consent", atCol = ch === "sms" ? "sms_consent_at" : "email_consent_at";
+    const bad = (await db(`SELECT p.id, l.state FROM mk_profiles p JOIN LATERAL (SELECT state FROM mk_consent_log x WHERE x.profile_id=p.id AND x.channel=$1 ORDER BY at DESC, id DESC LIMIT 1) l ON true
+      WHERE p.${col}='subscribed' AND l.state IN ('unsubscribed','stopped')`, [ch])).rows;
+    for (const b of bad) {
+      await db(`UPDATE mk_profiles SET ${col}=$2, ${atCol}=now(), updated_at=now() WHERE id=$1`, [b.id, b.state]);
+      await db(`INSERT INTO mk_consent_log (profile_id, channel, state, previous, source, detail, at) VALUES ($1,$2,$3,'subscribed','opt-out repair','latest history entry was an opt-out', now())`, [b.id, ch, b.state]);
+    }
+    total += bad.length; console.log(`🚫 opt-out repair ${ch}: ${bad.length} profiles put back to opted out`);
+  }
+  await core.syncSet("optout_fix_v2", String(total), {});
+}
+
 /** Every 20 min: pick up consent changes made on the Shopify side (customer unsubscribed in Shopify, staff edited it, a new checkout opt-in).
  *  The one-time bulk import only ran once, so without this a Shopify-side unsubscribe would never reach Buzzin. setConsent's rules still apply
  *  (an unsubscribe is never undone unless the opt-in is dated after it). */
@@ -652,6 +676,7 @@ async function syncShopifyConsent() {
 async function init() {
   await migrate();
   await require("./mk-merge").init();
+  setTimeout(() => optoutRepair2().catch((e) => console.error("opt-out repair:", e.message)), 60 * 1000);
   setTimeout(() => syncShopifyConsent().catch(() => {}), 3 * 60 * 1000);
   setInterval(() => syncShopifyConsent().catch(() => {}), 20 * 60 * 1000);
   // Start the first sync shortly after boot; each step runs once and is remembered.

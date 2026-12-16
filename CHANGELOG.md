@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.90 — 2026-12-16
+- Safer consent rule: if someone's history ends in an opt-out, nothing but the person themselves (a sign-up form or JOIN text) or an opt-in dated after it can subscribe them again, even if their profile shows "never". Fixes 26 people the new Shopify sync had wrongly marked subscribed; they're back to unsubscribed.
+
 ## 0.0.89 — 2026-12-16
 - Unsubscribes made on the Shopify side now reach Buzzin. Every 20 minutes Buzzin checks Shopify customers that changed and copies their email and text consent. Before, Shopify consent was only imported once in October. The first run catches up from mid-October.
 
