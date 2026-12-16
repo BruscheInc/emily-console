@@ -1616,6 +1616,7 @@ app.post("/api/returns/:id/:act", async (req, res) => {
     if (act === "refund") await R.refund(rec, { force: true, who });
     else if (act === "accept") await R.acceptAtWarehouse(rec, { who, items: (req.body || {}).items, note: (req.body || {}).note, all: !!(req.body || {}).all });
     else if (act === "track") await R.checkOne(rec);
+    else if (act === "edit") await R.editReturn(rec, { refund_method: (req.body || {}).refund_method, fee: (req.body || {}).fee }, who);
     else if (act === "cancel") await R.cancel(rec, `Cancelled by ${who}`, who);
     else if (act === "ignore") { const note = String((req.body || {}).note || "").slice(0, 300); await R.update(rec.id, { ignored_at: new Date().toISOString(), ignored_by: who, ignored_note: note || null }, `Ignored by ${who}${note ? ` — ${note}` : ""}`); }
     else if (act === "unignore") await R.update(rec.id, { ignored_at: null, ignored_by: null, ignored_note: null }, `Put back on the list by ${who}`);

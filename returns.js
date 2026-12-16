@@ -543,7 +543,7 @@ async function list({ status, store, q, source, limit = 300 } = {}) {
   const r = await db(`SELECT * FROM hd_returns ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT $${args.length}`, args);
   const s = await settings();
   // Attach a direct label link so staff can open the prepaid label from the Returns page (no need to dig up the ticket).
-  return r.rows.map(rowToRec).map((x) => ({ ...x, label_url: x.status === "cancelled" || x.source === "loop" ? null : `${linkBase(x.store, s)}/returns/label/${x.id}/${labelToken(x.id)}` }));
+  return r.rows.map(rowToRec).map((x) => ({ ...x, fee_due: x.fee_override != null ? Number(x.fee_override) : feeFor(baseFee(x, s), s, { credit: x.refund_method === "store_credit", waived: false }), label_url: x.status === "cancelled" || x.source === "loop" ? null : `${linkBase(x.store, s)}/returns/label/${x.id}/${labelToken(x.id)}` }));
 }
 // Money totals only count real returns since the last stats reset; voided (cancelled) labels cost nothing.
 const STATS_WHERE = `created_at >= $1 AND COALESCE((data->>'test_label')::boolean, false) = false`;
@@ -867,6 +867,30 @@ async function createForTicket({ orderName, lines, refundMethod, ticketId, who, 
 }
 
 /* ---------------- 3. refund once it's back ---------------- */
+// Staff edit before the refund goes out: switch refund ↔ store credit, and/or change the return-shipping deduction.
+async function editReturn(rec, { refund_method, fee }, who) {
+  if (["refunded", "cancelled"].includes(rec.status)) throw new Error("This return is already " + rec.status + " — it can't be changed.");
+  const patch = {}, said = [];
+  if (refund_method != null && refund_method !== rec.refund_method) {
+    if (!["original", "store_credit"].includes(refund_method)) throw new Error("Pick refund or store credit.");
+    if (refund_method === "store_credit" && !rec.customer_id) throw new Error("This order has no customer account, so it can only be refunded to the original payment.");
+    patch.refund_method = refund_method; said.push(refund_method === "store_credit" ? "changed to store credit" : "changed to refund to original payment");
+  }
+  if (fee !== undefined) {
+    const s = await settings();
+    const def = feeFor(baseFee(rec, s), s, { credit: (patch.refund_method || rec.refund_method) === "store_credit", waived: false });
+    if (fee === null || fee === "") { if (rec.fee_override != null) { patch.fee_override = null; said.push(`return shipping back to the normal $${def.toFixed(2)}`); } }
+    else {
+      const f = round2(Number(fee));
+      if (!(f >= 0) || f > 500) throw new Error("Enter a return shipping amount of $0 or more.");
+      if (f !== (rec.fee_override != null ? Number(rec.fee_override) : null)) { patch.fee_override = f; said.push(f === 0 ? "return shipping not charged" : `return shipping set to $${f.toFixed(2)}`); }
+    }
+  }
+  if (!said.length) return rec;
+  await core.audit({ ticketId: rec.ticket_id || null, kind: "return-edited", detail: `${rec.rma} · ${said.join(" · ")}`, who, target: rec.id }).catch(() => {});
+  return update(rec.id, patch, `Edited by ${who}: ${said.join(", ")}`);
+}
+
 async function refund(rec, { force = false, who = "auto", reason = null } = {}) {
   if (["refunded", "cancelled"].includes(rec.status)) return rec;
   if (!force && rec.status !== "delivered") throw new Error("Package isn't delivered yet");
@@ -891,7 +915,8 @@ async function refund(rec, { force = false, who = "auto", reason = null } = {}) 
   const currency = (ft.amount && ft.amount.shopMoney.currencyCode) || out.discountedSubtotal.shopMoney.currencyCode;
   const credit = rec.refund_method === "store_credit";
   const feeWaived = (await EX().forOrder(rec.order_name)).has("label_fee");
-  const fee = feeFor(baseFee(rec, s), s, { credit, waived: feeWaived });
+  // Staff can set the return-shipping deduction by hand on the Returns page (0 = don't charge it).
+  const fee = rec.fee_override != null ? round2(Number(rec.fee_override)) : feeFor(baseFee(rec, s), s, { credit, waived: feeWaived });
   const net = Math.max(0, round2(total - fee));
   const input = { returnId: rec.shopify_return_id, returnLineItems: rli, notifyCustomer: true };
   let bonus = 0;
@@ -1270,4 +1295,4 @@ async function init() {
   console.log(`↩️  Returns: portal ${s.portal_live ? "LIVE" : "set up, not live yet"} · tracking every ${mins} min · ${s.test_labels ? "TEST mode (no labels bought)" : "real labels"}${p.length ? `\n   ⚠️  ${p.join("; ")}` : ""}`);
 }
 
-module.exports = { track, isMoving, PRESHIP, acceptAtWarehouse, itemsLog, itemsCsv, putRec, update, trackingUrl, trackNumber, trackerReady, uspsShape, Q: { SUGGEST, RETURN_DETAIL }, findOrder, linkBase, quotePortal, isTestEmail, sendBranded, publicView, viewReturn, customerCancel, saveFeedback, printPdf, isPP, sign, verify, shopFor, gql, rowToRec, DEFAULTS, analytics, resetStats, portalUrl, storeForHost, ssStores, init, settings, saveSettings, setupProblems, STORE_DEFS, lookup, staffLookup, submitPortal, createForTicket, refund, cancel, checkOne, poll, list, counts, getRec, csv, carriers, labelToken, portalRule, httpError, keyForOrderName };
+module.exports = { editReturn, track, isMoving, PRESHIP, acceptAtWarehouse, itemsLog, itemsCsv, putRec, update, trackingUrl, trackNumber, trackerReady, uspsShape, Q: { SUGGEST, RETURN_DETAIL }, findOrder, linkBase, quotePortal, isTestEmail, sendBranded, publicView, viewReturn, customerCancel, saveFeedback, printPdf, isPP, sign, verify, shopFor, gql, rowToRec, DEFAULTS, analytics, resetStats, portalUrl, storeForHost, ssStores, init, settings, saveSettings, setupProblems, STORE_DEFS, lookup, staffLookup, submitPortal, createForTicket, refund, cancel, checkOne, poll, list, counts, getRec, csv, carriers, labelToken, portalRule, httpError, keyForOrderName };

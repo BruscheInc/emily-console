@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.85 — 2026-12-16
+- Returns: new Edit button on each open return. Switch between refund to original payment and store credit, and change or remove the return shipping deduction. Applies when the refund goes out and is logged in the return's history.
+
 ## 0.0.84 — 2026-12-09
 - Campaigns sending at the same time now take turns. Before, a big email blast made a text campaign started a few minutes later wait until the whole email finished.
 

@@ -2137,7 +2137,7 @@ async function loadReturns(silent){
       </div></div>`;
     if(!d.returns.length){ w.innerHTML=h+'<div class="empty">No returns here.</div>'; return; }
     h+=`<table class="tickets stuck"><thead><tr><th class="c-t">Return</th><th>Customer</th><th>Items</th><th>Method</th><th>Status</th><th>Amount</th></tr></thead><tbody>`;
-    for(const r of d.returns){
+    RET_RECS={}; for(const r of d.returns){ RET_RECS[r.id]=r;
       const n=r.items.reduce((a,i)=>a+i.quantity,0);
       h+=`<tr class="row" onclick="RET_OPEN.has('${r.id}')?RET_OPEN.delete('${r.id}'):RET_OPEN.add('${r.id}');loadReturns(true)">
         <td class="c-t" style="width:18%"><div class="subj">${esc(r.rma)}</div><div class="exc">${esc(r.order_name)} · ${fmtDay(r.created_at)}${r.source==="loop"?` · <span class="chip" style="font-size:10.5px">Loop</span>`:r.source!=="portal"?" · by staff":""}</div></td>
@@ -2154,6 +2154,7 @@ async function loadReturns(silent){
             ${r.feedback?`<div style="margin-top:8px">Customer feedback: experience <b>${r.feedback.ease||"—"}/5</b> · buy again <b>${r.feedback.again||"—"}/5</b>${r.feedback.note?` — “${esc(r.feedback.note)}”`:""}</div>`:""}
             ${r.warehouse&&r.warehouse.accepted_at?`<div style="margin-top:8px">📦 <b>All items checked in</b> ${fmt(r.warehouse.accepted_at)}${(r.warehouse.lines||[]).some(l=>l.received!==l.expected)?` — <span style="color:#c0392b">${r.warehouse.lines.filter(l=>l.received!==l.expected).map(l=>`${esc(l.title)}: got ${l.received} of ${l.expected}`).join("; ")}</span>`:" — everything received"}${r.warehouse.note?` · “${esc(r.warehouse.note)}”`:""}</div>`:""}
             <div class="exc" style="display:block">Shopify return ${esc(r.shopify_return_name||"")}${r.ticket_id?` · <a href="#" onclick="event.stopPropagation();openTicket(${r.ticket_id});return false" style="color:var(--accent)">ticket ${r.ticket_id}</a>`:""}</div>
+            ${act&&r.source!=="loop"?`<div style="margin-top:8px">Pays out as <b>${r.refund_method==="store_credit"?"store credit":"refund to original payment"}</b> · return shipping <b>${r.fee_due?money(r.fee_due):"not charged"}</b>${r.fee_override!=null?' <span class="chip" style="font-size:10.5px">edited</span>':""} <button class="btn sec xs" style="margin-left:6px" onclick="event.stopPropagation();retEdit('${r.id}')"><i class="ti ti-pencil"></i> Edit</button></div>`:""}
             ${act?`<div class="stk-acts" style="margin-top:10px">${r.label_url?`<button class="btn sec xs" onclick="event.stopPropagation();window.open('${esc(r.label_url)}','_blank')"><i class="ti ti-file-text"></i> Open label</button>`:""}<button class="btn sec xs" onclick="event.stopPropagation();retAct('${r.id}','track',this)">Check tracking</button>${whAllBtn(r)}<button class="btn xs" onclick="event.stopPropagation();retAct('${r.id}','refund',this,'Refund now, before the package is back?')">Refund now</button><button class="btn sec xs danger" onclick="event.stopPropagation();retAct('${r.id}','cancel',this,'Cancel this return and void the label?')">Cancel return</button>${r.ignored_at?"":`<button class="btn sec xs" onclick="event.stopPropagation();retIgnore('${r.id}',this)">Ignore</button>`}</div>`:""}${r.ignored_at?`<div class="stk-acts" style="margin-top:8px"><span class="exc" style="display:inline">Ignored by ${esc(r.ignored_by||"")} ${fmt(r.ignored_at)}${r.ignored_note?` — “${esc(r.ignored_note)}”`:""}</span><button class="btn sec xs" onclick="event.stopPropagation();retAct('${r.id}','unignore',this)">Put back</button></div>`:act?"":`<div class="stk-acts" style="margin-top:8px"><button class="btn sec xs" onclick="event.stopPropagation();retIgnore('${r.id}',this)">Ignore</button></div>`}</div>
           <div><b>History</b>${(r.events||[]).slice().reverse().map(e=>`<div class="exc" style="display:block;white-space:normal">${fmt(e.at)} — ${esc(e.text)}</div>`).join("")}</div></div></td></tr>`;
       }
@@ -2162,6 +2163,25 @@ async function loadReturns(silent){
   }catch(e){ console.error("returns view:",e); w.innerHTML='<div class="empty">Couldn\'t load returns.</div>'; }
 }
 async function retIgnore(id,b){ const note=window.prompt("Why ignore? (optional)",""); if(note===null) return; b.disabled=true; try{ const r=await api(`/api/returns/${id}/ignore`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({note})}); if(r.error)throw new Error(r.error); toast("Ignored. It's under the Ignored tab"); }catch(e){ toast(e.message,true); } RET_OPEN.delete(id); loadReturns(true); loadCounts(); }
+let RET_RECS={};
+function retEdit(id){
+  const r=RET_RECS[id]; if(!r) return; closeModal();
+  const m=document.createElement("div"); m.id="modal"; m.className="modal"; m.onclick=(e)=>{if(e.target===m)closeModal();};
+  const fee=r.fee_due||0;
+  m.innerHTML=`<div class="box" style="max-width:440px" onclick="event.stopPropagation()"><h3>Edit return ${esc(r.rma)}</h3><div class="exc" style="display:block;margin-bottom:14px">${esc(r.order_name)} · about ${money(r.est_subtotal)} in items. Changes apply when the refund goes out.</div>
+    <label style="display:block;font-weight:600;margin-bottom:6px">Pay back as</label>
+    <div style="display:flex;gap:14px;margin-bottom:14px"><label><input type="radio" name="rem" value="original" ${r.refund_method!=="store_credit"?"checked":""}> Refund to original payment</label><label ${r.customer_id?"":'style="opacity:.5" title="No customer account on this order"'}><input type="radio" name="rem" value="store_credit" ${r.refund_method==="store_credit"?"checked":""} ${r.customer_id?"":"disabled"}> Store credit</label></div>
+    <label style="display:block;font-weight:600;margin-bottom:6px">Return shipping deducted</label>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">$ <input id="refee" type="number" min="0" step="0.01" value="${fee.toFixed(2)}" class="rc-in" style="width:110px"> <label><input type="checkbox" id="renofee" ${fee===0?"checked":""} onchange="document.getElementById('refee').value=this.checked?'0.00':'${(r.label_fee!=null?Number(r.label_fee):fee).toFixed(2)}'"> Don't charge return shipping</label></div>
+    ${r.fee_override!=null?`<div class="exc" style="display:block;margin-bottom:6px"><a href="#" style="color:var(--accent)" onclick="retEditSave('${id}',true);return false">Go back to the normal amount</a></div>`:""}
+    <div class="stk-acts" style="margin-top:16px;justify-content:flex-end"><button class="btn sec" onclick="closeModal()">Cancel</button><button class="btn" onclick="retEditSave('${id}')">Save</button></div></div>`;
+  document.body.appendChild(m);
+}
+async function retEditSave(id,reset){
+  const method=(document.querySelector('input[name="rem"]:checked')||{}).value;
+  const body=reset?{fee:null}:{refund_method:method,fee:document.getElementById("refee").value};
+  try{ const r=await api(`/api/returns/${id}/edit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); if(r.error)throw new Error(r.error); toast("Return updated"); closeModal(); loadReturns(true); }catch(e){ toast(e.message,true); }
+}
 async function retAct(id,act,b,ask){ if(ask&&!confirm(ask))return; b.disabled=true; try{ const r=await api(`/api/returns/${id}/${act}`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); if(r.error)throw new Error(r.error); toast(act==="refund"?"Refunded":act==="cancel"?"Return cancelled":act==="unignore"?"Back on the list":"Tracking checked"); }catch(e){ toast(e.message,true); } loadReturns(true); loadCounts(); }
 // Import returns still open in Loop: upload Loop's ASN report(s) → preview → import.
 let LOOP_FILES=[];
