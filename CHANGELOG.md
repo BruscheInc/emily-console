@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.87 — 2026-12-16
+- New read-only unsubscribe check (/api/mk/optout-audit): where opt-outs come from, and whether anyone got marketing after opting out.
+
 ## 0.0.86 — 2026-12-16
 - Emily's suggested reply now has an Attach button, so you can add images, labels or PDFs while approving or editing her draft. Attached files show under the draft and can be removed before sending.
 
