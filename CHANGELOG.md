@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.89 — 2026-12-16
+- Unsubscribes made on the Shopify side now reach Buzzin. Every 20 minutes Buzzin checks Shopify customers that changed and copies their email and text consent. Before, Shopify consent was only imported once in October. The first run catches up from mid-October.
+
 ## 0.0.88 — 2026-12-16
 - Email preferences are now honored. People who picked "at most one email a week" get at most one marketing email in 7 days. People who picked "only big sales" only get campaigns marked Big sale (new checkbox under Smart sending).
 - Spam complaints and hard bounces now block the right person even if their profile was merged after the email went out.

@@ -615,9 +615,45 @@ async function track(store, type, { profileId, email, phone, at, value, props, s
   return r.rows[0] ? r.rows[0].id : null;
 }
 
+/** Every 20 min: pick up consent changes made on the Shopify side (customer unsubscribed in Shopify, staff edited it, a new checkout opt-in).
+ *  The one-time bulk import only ran once, so without this a Shopify-side unsubscribe would never reach Buzzin. setConsent's rules still apply
+ *  (an unsubscribe is never undone unless the opt-in is dated after it). */
+async function syncShopifyConsent() {
+  for (const store of ["lb", "lbo"]) {
+    let st; try { st = R().shopFor(store); } catch (_) { continue; }
+    if (!st) continue;
+    const key = `mk_shopify_consent_${store}`;
+    const prev = await core.syncGet(key).catch(() => null);
+    const since = (prev && prev.cursor) || "2026-10-15T00:00:00Z";   // first run: catch up from just before the one-time import
+    const started = new Date().toISOString(); let after = null, n = 0, changed = 0, latest = since;
+    try {
+      for (let page = 0; page < 40; page++) {
+        const r = await R().gql(st, `query C($q: String!, $a: String) { customers(first: 100, after: $a, query: $q, sortKey: UPDATED_AT) { pageInfo { hasNextPage endCursor }
+          nodes { id email phone firstName lastName updatedAt emailMarketingConsent { marketingState consentUpdatedAt } smsMarketingConsent { marketingState consentUpdatedAt consentCollectedFrom } } } }`,
+          { q: `updated_at:>'${since}'`, a: after });
+        const c = r && r.customers; if (!c) break;
+        for (const x of c.nodes) {
+          n++; if (x.updatedAt > latest) latest = x.updatedAt;
+          const ec = shopifyConsent(x.emailMarketingConsent), sc = shopifyConsent(x.smsMarketingConsent);
+          if (!ec && !sc) continue;
+          const prof = await upsertProfile(store, { email: x.email, phone: x.phone, first_name: x.firstName, last_name: x.lastName, shopify_id: x.id }, "shopify");
+          if (!prof) continue;
+          if (ec && ec.state !== "never" && await setConsent(prof, "email", ec.state, { source: "shopify", detail: ec.detail, at: ec.at })) changed++;
+          if (sc && sc.state !== "never" && await setConsent(prof, "sms", sc.state, { source: "shopify", detail: sc.detail, at: sc.at })) changed++;
+        }
+        if (!c.pageInfo.hasNextPage) break; after = c.pageInfo.endCursor;
+      }
+      await core.syncSet(key, latest > since ? latest : started, { n, changed });
+      if (changed) console.log(`👥 shopify consent ${store}: ${n} customers checked · ${changed} consent changes`);
+    } catch (e) { console.error(`shopify consent ${store}:`, e.message); }
+  }
+}
+
 async function init() {
   await migrate();
   await require("./mk-merge").init();
+  setTimeout(() => syncShopifyConsent().catch(() => {}), 3 * 60 * 1000);
+  setInterval(() => syncShopifyConsent().catch(() => {}), 20 * 60 * 1000);
   // Start the first sync shortly after boot; each step runs once and is remembered.
   setTimeout(() => syncAll({ who: "boot" }).catch(() => {}), 90 * 1000);
   // While the Klaviyo copy is still in progress, check again every 10 minutes so the merge runs when it finishes.
@@ -634,4 +670,4 @@ async function init() {
 }
 
 module.exports = { pushOptOutToShopify, syncShopifyQueryList, memo, clearMemo, pollOrders, profileStats, STORES, init, migrate, settings, saveSettings, normEmail, normPhone, findProfile, upsertProfile, setConsent, ensureList, addToList, track, allContactsList, fillAllContacts,
-  recomputeTiers, syncAll, syncFromKlaviyo, syncShopifyCustomers, syncShopifyOrders, overview, search, profile, lists, sizeOf };
+  recomputeTiers, syncAll, syncFromKlaviyo, syncShopifyCustomers, syncShopifyConsent, syncShopifyOrders, overview, search, profile, lists, sizeOf };
