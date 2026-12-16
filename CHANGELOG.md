@@ -3,6 +3,10 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.88 — 2026-12-16
+- Email preferences are now honored. People who picked "at most one email a week" get at most one marketing email in 7 days. People who picked "only big sales" only get campaigns marked Big sale (new checkbox under Smart sending).
+- Spam complaints and hard bounces now block the right person even if their profile was merged after the email went out.
+
 ## 0.0.87 — 2026-12-16
 - New read-only unsubscribe check (/api/mk/optout-audit): where opt-outs come from, and whether anyone got marketing after opting out.
 

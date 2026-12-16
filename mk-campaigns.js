@@ -265,7 +265,7 @@ async function deliver(c, r, S) {
     const subject = r.round === "resend" && c.resend.subject ? c.resend.subject : v.subject || tpl.subject;
     let cpn; try { cpn = await campCoupon(c, p, "email", { ...tpl, subject }); } catch (e) { return { status: "skipped", note: `couldn't make a coupon code (${e.message})` }; }
     const msg = await E().render(c.store, { ...tpl, subject, preview: v.preview || tpl.preview }, p, { campaign: c.name, ...(cpn && cpn.coupon ? { coupon: cpn.coupon, coupons: cpn.coupons } : {}) });
-    const row = await SEND().send({ store: c.store, channel: "email", profile: p, msg, idem, campaignId: c.id, messageId: `camp:${c.id}:${variant || "main"}` });
+    const row = await SEND().send({ store: c.store, channel: "email", profile: p, msg, idem, campaignId: c.id, bigSale: !!(c.content && c.content.big_sale), messageId: `camp:${c.id}:${variant || "main"}` });
     return { status: row.status, send_id: row.id, note: row.reason };
   }
   const SMS = require("./mk-sms");

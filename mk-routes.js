@@ -43,9 +43,9 @@ module.exports = function mount(app, { guard, isAdmin, actorOf, VERSION }) {
       stop_replies_no_profile: await q(`SELECT count(*)::int n FROM mk_sms_inbound WHERE keyword='stop' AND profile_id IS NULL AND at > ${since}`),
       skipped_for_consent: await q(`SELECT channel, reason, count(*)::int n FROM mk_sends WHERE status='skipped' AND (reason ~* 'consent|bounced|spam') AND created_at > ${since} GROUP BY 1,2 ORDER BY 3 DESC`),
       complaints_vs_unsubs: await q(`SELECT (SELECT count(*)::int FROM mk_send_events WHERE type='complained' AND at > ${since}) complaints, (SELECT count(DISTINCT s.profile_id)::int FROM mk_send_events e JOIN mk_sends s ON s.id=e.send_id JOIN mk_profiles p ON p.id=s.profile_id WHERE e.type='complained' AND e.at > ${since} AND p.email_consent='subscribed') complained_still_subscribed`),
+      complaints_detail: await q(`SELECT p.email_consent, (p.id IS NULL) profile_missing, count(*)::int n, count(DISTINCT s.profile_id)::int people FROM mk_send_events e JOIN mk_sends s ON s.id=e.send_id LEFT JOIN mk_profiles p ON p.id=s.profile_id WHERE e.type='complained' AND e.at > ${since} GROUP BY 1,2`),
       hard_bounce_still_subscribed: await q(`SELECT count(DISTINCT s.profile_id)::int n FROM mk_send_events e JOIN mk_sends s ON s.id=e.send_id JOIN mk_profiles p ON p.id=s.profile_id WHERE e.type='bounced' AND e.meta->>'kind'='Permanent' AND e.at > ${since} AND p.email_consent='subscribed'`),
       email_frequency_prefs: await q(`SELECT props->>'email_frequency' f, count(*)::int n FROM mk_profiles WHERE props ? 'email_frequency' GROUP BY 1`),
-      transactional_flow_steps: await q(`SELECT f.id, f.name, f.status, n.key node, n.value->'config'->>'name' step, n.value->'config'->'filter' filter FROM mk_flows f, jsonb_each(f.graph->'nodes') n WHERE n.value->>'type' IN ('send_email','send_sms') AND (n.value->'config'->>'transactional')::boolean`),
     });
   } catch (e) { fail(res, e); } });
   app.get("/api/mk/profiles-stats", async (req, res) => { if (!guard(req, res)) return; try { res.json(await MK.profileStats()); } catch (e) { fail(res, e); } });

@@ -206,8 +206,10 @@ function drawContent(ro, mark) {
       <label class="lab" for="ctpl">Email</label><div style="display:flex;gap:6px"><select id="ctpl" style="flex:1"${dis(ro)}><option value="">Choose…</option>${CP.templates.map((t) => `<option value="${t.id}"${String(c.template_id) === String(t.id) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>${c.template_id ? `<a class="btn" href="#templates/${c.template_id}"><i class="ti ti-pencil"></i> Edit</a>` : ''}${ro ? '' : '<button class="btn" id="cnewtpl"><i class="ti ti-plus"></i> New</button>'}</div>
       <label class="lab" for="csub">Subject line</label><div style="display:flex;gap:6px"><input id="csub" type="text" value="${esc(c.subject || '')}" placeholder="Leave empty to use the email's own subject" style="flex:1"${dis(ro)}>${ro ? '' : '<button class="btn" id="cai"><i class="ti ti-sparkles"></i> Ideas</button>'}</div>
       <label class="lab" for="cpre">Preview text</label><input id="cpre" type="text" value="${esc(c.preview || '')}" style="width:100%"${dis(ro)}>
-      <label style="display:flex;gap:6px;align-items:center;margin-top:12px"><input type="checkbox" id="csmart"${CP.smart_sending ? ' checked' : ''}${dis(ro)}> Smart sending: skip anyone emailed in the last few hours (set in Settings)</label>`;
+      <label style="display:flex;gap:6px;align-items:center;margin-top:12px"><input type="checkbox" id="csmart"${CP.smart_sending ? ' checked' : ''}${dis(ro)}> Smart sending: skip anyone emailed in the last few hours (set in Settings)</label>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="cbig"${c.big_sale ? ' checked' : ''}${dis(ro)}> Big sale: also send to people who asked for "only big sales"</label>`;
     if (ro) return;
+    $('cbig').onchange = (e) => { c.big_sale = e.target.checked; mark(); };
     $('ctpl').onchange = (e) => { c.template_id = e.target.value ? Number(e.target.value) : null; mark(); drawContent(ro, mark); previewMsg(); estimate(); };
     $('csub').oninput = (e) => { c.subject = e.target.value; mark(); };
     $('cpre').oninput = (e) => { c.preview = e.target.value; mark(); };

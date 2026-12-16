@@ -69,7 +69,7 @@ async function capsOk(store, channel, caps) {
  * Send (or hold) one message. `msg` = { subject, html, text } for email, { body, media } for SMS.
  * Returns the mk_sends row. Never throws for policy reasons — it records why it didn't send.
  */
-async function send({ store, channel, profile, msg, idem, flowId, flowStep, campaignId, messageId, test = false, transactional = false }) {
+async function send({ store, channel, profile, msg, idem, flowId, flowStep, campaignId, messageId, test = false, transactional = false, bigSale = false }) {
   const s = await MK().settings();
   const key = idem || crypto.randomUUID();
   const dup = (await db(`SELECT * FROM mk_sends WHERE idem=$1`, [key])).rows[0];
@@ -82,6 +82,10 @@ async function send({ store, channel, profile, msg, idem, flowId, flowStep, camp
   else if (transactional && channel === "email" && profile.email_consent === "stopped" && !test) { status = "skipped"; reason = "email bounced or marked as spam"; }
   else if (!transactional && channel === "email" && profile.email_consent !== "subscribed" && !test) { status = "skipped"; reason = `email consent: ${profile.email_consent}`; }
   else if (!transactional && channel === "sms" && profile.sms_consent !== "subscribed" && !test) { status = "skipped"; reason = `text consent: ${profile.sms_consent}`; }
+  // the person's choice on the email preferences page: "only big sales" or "at most one email a week"
+  else if (!transactional && channel === "email" && !test && (profile.props || {}).email_frequency === "sales" && !bigSale) { status = "skipped"; reason = "email preference: only big sales"; }
+  else if (!transactional && channel === "email" && !test && (profile.props || {}).email_frequency === "weekly" && profile.id
+    && (await db(`SELECT 1 FROM mk_sends WHERE profile_id=$1 AND channel='email' AND status IN ('sent','sending') AND (campaign_id IS NOT NULL OR flow_id IS NOT NULL) AND COALESCE(message_id,'') <> 'review_request' AND created_at > now() - interval '7 days' AND NOT COALESCE((meta->>'test')::boolean,false) LIMIT 1`, [profile.id])).rows[0]) { status = "skipped"; reason = "email preference: at most one a week"; }
   else if (channel === "sms" && !transactional && inQuietHours(profile.timezone, s.quiet_hours)) { status = "deferred"; reason = "quiet hours"; }
   else if (!(s.sending[store] && s.sending[store][channel]) && !(test && onTestList)) { status = "held"; reason = test ? "not on the internal test list" : "sending is off"; }
   else if (!(await ready(store, channel, { test: test && onTestList && !(s.sending[store] && s.sending[store][channel]) }))) { status = "held"; reason = `no ${channel === "email" ? "approved email sender" : "texting number"} connected yet`; }

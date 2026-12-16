@@ -129,7 +129,8 @@ async function onEvent(ev) {
   if (t === "rejected" || t === "failed") await db(`UPDATE mk_sends SET status='failed', reason=$2 WHERE id=$1`, [send.id, t]);
   // permanent bounce or spam complaint → never email again (unless they sign up again through a form)
   if ((t === "bounced" && meta.kind === "Permanent") || t === "complained") {
-    const p = send.profile_id ? (await db(`SELECT * FROM mk_profiles WHERE id=$1`, [send.profile_id])).rows[0] : null;
+    // a profile merged since the send lives under its new id — still suppress it
+    const p = send.profile_id ? (await db(`SELECT * FROM mk_profiles WHERE id=$1`, [await require("./mk-merge").resolveId(send.profile_id)])).rows[0] : null;
     if (p) await MK().setConsent(p, "email", "stopped", { source: t === "complained" ? "complaint" : "bounce", detail: `${meta.kind || ""} ${meta.sub || ""}`.trim() || t });
     if (t === "complained" && p) await MK().track(send.store, "unsubscribed", { profileId: p.id, props: { reason: "spam complaint", send_id: String(send.id) }, source: "ses", extId: `complaint:${send.id}` });
   }
