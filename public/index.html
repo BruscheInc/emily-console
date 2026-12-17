@@ -618,6 +618,8 @@ tr.row.sel{background:color-mix(in srgb,var(--accent) 7%,transparent)}
     </div>
     <h4 style="margin:18px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#8A8794">Mailboxes</h4>
     <div id="mboxes">Loading…</div>
+    <h4 style="margin:22px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#8A8794">Facebook &amp; Instagram messages</h4>
+    <div id="metabox">Loading…</div>
     <h4 style="margin:22px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#8A8794">Gorgias history</h4>
     <div id="importbox">Loading…</div>
 
@@ -1331,7 +1333,7 @@ async function bulkStatus(status,b){
 
 /* ---------- settings: mailbox connection + history import ---------- */
 let _impT=null;
-function openSettings(){ $("settings").classList.remove("hidden"); loadTZ(); loadUsers(); loadMailboxes(); loadImport(); loadEmilyAuto(); loadEmilyPolicies(); loadEmilyActivity(); _impT=setInterval(loadImport,4000); }
+function openSettings(){ $("settings").classList.remove("hidden"); loadTZ(); loadUsers(); loadMailboxes(); loadMeta(); loadImport(); loadEmilyAuto(); loadEmilyPolicies(); loadEmilyActivity(); _impT=setInterval(loadImport,4000); }
 const INTENTS=[["tracking","Where is my order / tracking"],["subscription","Newsletter sign-up or status"],["sizing_care","Sizing, fabric, care questions"],["returns_info","How do I return (link + policy)"],["policy_info","Shipping, discount and policy questions"],["damage","Damaged item"],["lost","Lost / not received"],["missing_items","Missing items"],["cancel_or_address","Cancel or address change"],["discount","Asking for a discount"],["oos_reply","Reply to an out-of-stock email"]];
 async function loadEmilyAuto(){
   try{
@@ -1400,6 +1402,33 @@ const TZS=[["America/Chicago","Central (Dallas, Chicago)"],["America/New_York","
 async function loadTZ(){ try{ const d=await api("/api/account-timezone"); const opts=TZS.some(([z])=>z===d.tz)?TZS:[[d.tz,d.tz],...TZS]; $("tzSel").innerHTML=opts.map(([z,l])=>`<option value="${esc(z)}" ${z===d.tz?"selected":""}>${esc(l)}${z===d.default?" · default":""}</option>`).join(""); $("tzNow").textContent="Now: "+d.now; }catch(e){} }
 async function saveTZ(){ try{ const r=await api("/api/account-timezone",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tz:$("tzSel").value})}); if(r.error) throw new Error(r.error); toast("Time zone saved. Reloading…"); setTimeout(()=>location.reload(),700); }catch(e){ toast(e.message,true); } }
 function closeSettings(){ $("settings").classList.add("hidden"); clearInterval(_impT); loadList(); loadCounts(); }
+async function loadMeta(){
+  const el=$("metabox"); if(!el) return;
+  try{
+    const d=await api("/api/meta/status"); if(d.error) throw new Error(d.error);
+    const inp='style="padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--ink)"';
+    const pages=(d.pages||[]).map(p=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line,#1e2a3a)">
+        <div style="flex:1;min-width:0"><div><b>${esc(p.name)}</b>${p.ig_username?` + Instagram <b>@${esc(p.ig_username)}</b>`:` <span style="color:#8A8794">(no Instagram linked to this Page)</span>`}</div>
+        <div style="font-size:12px;color:${p.error?"#c0392b":"#8A8794"}">${p.error?esc(p.error):p.subscribed?"receiving messages":"not receiving yet"}</div></div>
+        <select ${inp} onchange="metaPage('${esc(p.id)}',this.value)"><option value="lb" ${p.store==="lb"?"selected":""}>Larkspur Baby tickets</option><option value="lbo" ${p.store==="lbo"?"selected":""}>Outlet tickets</option></select>
+        <button class="btn sec xs" onclick="metaPage('${esc(p.id)}',null,true)">Disconnect</button></div>`).join("");
+    const hooks=d.webhooks?Object.entries(d.webhooks).filter(([,v])=>v!=="ok"):[];
+    el.innerHTML=`<div style="font-size:13px;color:#8A8794;margin-bottom:8px">Messenger and Instagram DMs come in as tickets. Replies you or Emily send go back to the customer in the same app.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="meta-app" ${inp} placeholder="Meta App ID" value="${esc(d.app_id||"")}" style="width:180px">
+        <input id="meta-secret" type="password" autocomplete="off" ${inp} placeholder="${d.has_secret?"App Secret saved ✓ (type to replace)":"App Secret"}" style="width:240px">
+        <button class="btn sec" onclick="metaKeys()">Save</button>
+        ${d.app_id&&d.has_secret?`<a class="btn" style="text-decoration:none" href="/meta/connect?key=${encodeURIComponent(KEY)}">${(d.pages||[]).length?"Reconnect / add Pages":"Connect Facebook &amp; Instagram"}</a>`:""}
+      </div>
+      ${pages}
+      ${hooks.length?`<div style="color:#c0392b;font-size:12.5px;margin-top:8px">Couldn't turn on webhooks automatically (${hooks.map(([k,v])=>esc(k+": "+v)).join("; ")}). In the Meta app → Webhooks, use callback URL <code>${esc(d.webhook_url)}</code> and verify token <code>${esc(d.verify_token)}</code>.</div>`:""}
+      ${d.last_error?`<div style="color:#c0392b;font-size:12.5px;margin-top:6px">Last problem: ${esc(d.last_error)}</div>`:""}
+      <details style="margin-top:8px;font-size:12.5px;color:#8A8794"><summary style="cursor:pointer">Setup details for the Meta app</summary>
+        <div style="margin-top:6px;line-height:1.6">Valid OAuth redirect URI (Facebook Login → Settings): <code>${esc(d.redirect_url)}</code><br>Webhook callback URL: <code>${esc(d.webhook_url)}</code><br>Verify token: <code>${esc(d.verify_token)}</code>${d.last_event_at?`<br>Last message from Meta: ${fmt(d.last_event_at)}`:""}</div></details>`;
+  }catch(e){ el.innerHTML="Couldn't load Facebook & Instagram settings."; }
+}
+async function metaKeys(){ try{ const r=await api("/api/meta/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app_id:$("meta-app").value,app_secret:$("meta-secret").value})}); if(r.error) throw new Error(r.error); toast("Saved"); loadMeta(); }catch(e){ toast(e.message,true); } }
+async function metaPage(id,store,remove){ if(remove&&!confirm("Stop receiving messages from this Page in Buzzin?")) return; try{ const r=await api("/api/meta/page",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,store,remove:!!remove})}); if(r.error) throw new Error(r.error); toast(remove?"Disconnected":"Saved"); loadMeta(); }catch(e){ toast(e.message,true); } }
 async function loadMailboxes(){
   try{
     const d=await api("/api/mailboxes");

@@ -47,10 +47,12 @@ app.use((req, res, next) => {
     } catch (e) { res.status(502).send("Please try again in a minute."); }
   });
 });
-app.use(express.json({ limit: "2mb" }));
+// Meta signs its webhooks over the raw body, so keep a copy for /meta/*.
+app.use(express.json({ limit: "2mb", verify: (req, _res, buf) => { if (req.url.startsWith("/meta/")) req.rawBody = buf; } }));
 const keyFrom = (req) => (req.query.key || (req.body && req.body.key) || (req.headers.authorization || "").replace(/^Bearer /i, "") || "").toString();
 const actorOf = (req) => userFromKey(keyFrom(req)) || "unknown";
 function guard(req, res) { if (!userFromKey(keyFrom(req))) { res.status(401).json({ error: "unauthorized" }); return false; } return true; }
+require("./meta").routes(app, { guard, actorOf });
 const VERSION = require("./package.json").version;
 // index.html is served with the running version stamped in, and never cached, so a new deploy is picked up on the next load.
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, "public", "index.html"), "utf8").replace(/__VERSION__/g, VERSION);
@@ -1650,6 +1652,7 @@ const PORT = process.env.PORT || 8080;
   try { await FAQ.init(); } catch (e) { console.error("FAQs failed to start:", e.message); }
   try { await require("./mk-core").init(); await require("./mk-send").migrate(); for (const m of ["./mk-email", "./mk-forms", "./mk-segments", "./mk-flows", "./mk-campaigns", "./mk-sms", "./mk-analytics", "./mk-ses", "./mk-sms-aws", "./mk-forms-klaviyo"]) { try { const x = require(m); if (x.init) await x.init(); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") console.error(`marketing ${m}:`, e.message); } } } catch (e) { console.error("Marketing failed to start:", e.message); }
   try { await CHAT.init(); } catch (e) { console.error("Chat widget failed to start:", e.message); }
+  try { await require("./meta").init(); } catch (e) { console.error("Facebook/Instagram failed to start:", e.message); }
   try { await KL.init(); } catch (e) { console.error("Klaviyo import failed to start:", e.message); }
   try { await require("./catalog").init(); } catch (e) { console.error("Catalog failed to start:", e.message); }
   // Emily — the agent. Runs inside this process; drafts on every inbound message; talks in Slack.

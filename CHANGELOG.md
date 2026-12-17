@@ -3,6 +3,10 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.91 — 2026-12-17
+- Facebook Messenger and Instagram DMs in Buzzin. Settings → Facebook & Instagram messages: save the Meta App ID and Secret, click Connect, pick the Pages. New DMs become tickets (tagged facebook / instagram, photos saved), follow-up messages stay on the same ticket, and replies from Buzzin or Emily go back in Messenger or Instagram. Messages the team sends from Meta Business Suite also show on the ticket. Emily drafts short DM-style replies; she never auto-sends DMs.
+- Replies follow Meta's rules: normal reply within 24 hours of the customer's last message; up to 7 days with the human-agent tag if Meta allows it; after that Buzzin says so instead of failing silently.
+
 ## 0.0.90 — 2026-12-16
 - Safer consent rule: if someone's history ends in an opt-out, nothing but the person themselves (a sign-up form or JOIN text) or an opt-in dated after it can subscribe them again, even if their profile shows "never". Fixes 26 people the new Shopify sync had wrongly marked subscribed; they're back to unsubscribed.
 

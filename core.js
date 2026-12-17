@@ -925,6 +925,8 @@ async function sendReply({ ticketId, text: rawText, html: htmlIn, who, via, file
   const text = plainText(rawText);
   const t = (await db(`SELECT * FROM hd_tickets WHERE id=$1`, [ticketId])).rows[0];
   if (!t) throw new Error("ticket not found");
+  // Facebook Messenger / Instagram DM tickets reply in the same app, not by email.
+  if (t.channel === "facebook" || t.channel === "instagram") return require("./meta").sendReply(t, { text, files, who, via });
   if (!t.customer_email) throw new Error("no customer email on this ticket");
   const mailbox = t.mailbox || mailboxForName(t.brand) || process.env.GORGIAS_FROM_ADDRESS;
   if (!mailbox) throw new Error(`couldn't work out which mailbox to send from on ticket ${ticketId}`);
