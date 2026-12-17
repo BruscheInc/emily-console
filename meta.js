@@ -52,13 +52,14 @@ async function init() { await migrate(); await conf(); }
 /* ---------- status / settings ---------- */
 async function status() {
   const c = await conf();
-  return { app_id: c.app_id, has_secret: !!c.app_secret, verify_token: c.verify_token, webhook_url: `${PUBLIC_URL()}/meta/webhook`,
+  return { app_id: c.app_id, config_id: c.config_id || "", has_secret: !!c.app_secret, verify_token: c.verify_token, webhook_url: `${PUBLIC_URL()}/meta/webhook`,
     redirect_url: `${PUBLIC_URL()}/meta/callback`, connected_by: c.connected_by || null, connected_at: c.connected_at || null,
     webhooks: c.webhooks || null, last_event_at: c.last_event_at || null, last_error: c.last_error || null,
     pages: (c.pages || []).map((p) => ({ id: p.id, name: p.name, store: p.store, ig_id: p.ig_id || null, ig_username: p.ig_username || null, subscribed: !!p.subscribed, error: p.error || null })) };
 }
-async function saveKeys({ app_id, app_secret }, who) {
+async function saveKeys({ app_id, app_secret, config_id }, who) {
   const patch = {};
+  if (config_id != null) { const v = String(config_id).trim(); if (v && !/^\d{5,25}$/.test(v)) throw new Error("The Configuration ID is a long number (Facebook Login for Business → Configurations)."); patch.config_id = v; }
   if (app_id != null) { if (!/^\d{5,25}$/.test(String(app_id).trim())) throw new Error("The App ID is a long number from the app's dashboard."); patch.app_id = String(app_id).trim(); }
   if (app_secret) { if (!/^[0-9a-f]{32}$/i.test(String(app_secret).trim())) throw new Error("The App Secret is 32 letters and numbers (App settings → Basic → Show)."); patch.app_secret = String(app_secret).trim(); }
   await save(patch, who);
@@ -86,7 +87,10 @@ async function connectUrl(who) {
   const state = crypto.randomBytes(16).toString("hex");
   pending.set(state, { who, at: Date.now() });
   for (const [k, v] of pending) if (Date.now() - v.at > 30 * 60e3) pending.delete(k);
-  return `https://www.facebook.com/v23.0/dialog/oauth?` + new URLSearchParams({ client_id: c.app_id, redirect_uri: `${PUBLIC_URL()}/meta/callback`, state, scope: SCOPES.join(","), response_type: "code" });
+  // Business-type apps use Facebook Login for Business: the permissions come from a saved Configuration (config_id), not a scope list.
+  const q = { client_id: c.app_id, redirect_uri: `${PUBLIC_URL()}/meta/callback`, state, response_type: "code" };
+  if (c.config_id) { q.config_id = c.config_id; q.override_default_response_type = "true"; } else q.scope = SCOPES.join(",");
+  return `https://www.facebook.com/v23.0/dialog/oauth?` + new URLSearchParams(q);
 }
 async function callback({ code, state, error, error_description }) {
   if (error) throw new Error(error_description || error);

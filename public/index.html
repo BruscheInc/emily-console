@@ -1417,6 +1417,7 @@ async function loadMeta(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <input id="meta-app" ${inp} placeholder="Meta App ID" value="${esc(d.app_id||"")}" style="width:180px">
         <input id="meta-secret" type="password" autocomplete="off" ${inp} placeholder="${d.has_secret?"App Secret saved ✓ (type to replace)":"App Secret"}" style="width:240px">
+        <input id="meta-config" ${inp} placeholder="Login Configuration ID" title="Facebook Login for Business → Configurations" value="${esc(d.config_id||"")}" style="width:200px">
         <button class="btn sec" onclick="metaKeys()">Save</button>
         ${d.app_id&&d.has_secret?`<a class="btn" style="text-decoration:none" href="/meta/connect?key=${encodeURIComponent(KEY)}">${(d.pages||[]).length?"Reconnect / add Pages":"Connect Facebook &amp; Instagram"}</a>`:""}
       </div>
@@ -1427,7 +1428,7 @@ async function loadMeta(){
         <div style="margin-top:6px;line-height:1.6">Valid OAuth redirect URI (Facebook Login → Settings): <code>${esc(d.redirect_url)}</code><br>Webhook callback URL: <code>${esc(d.webhook_url)}</code><br>Verify token: <code>${esc(d.verify_token)}</code>${d.last_event_at?`<br>Last message from Meta: ${fmt(d.last_event_at)}`:""}</div></details>`;
   }catch(e){ el.innerHTML="Couldn't load Facebook & Instagram settings."; }
 }
-async function metaKeys(){ try{ const r=await api("/api/meta/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app_id:$("meta-app").value,app_secret:$("meta-secret").value})}); if(r.error) throw new Error(r.error); toast("Saved"); loadMeta(); }catch(e){ toast(e.message,true); } }
+async function metaKeys(){ try{ const r=await api("/api/meta/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app_id:$("meta-app").value,app_secret:$("meta-secret").value,config_id:$("meta-config").value})}); if(r.error) throw new Error(r.error); toast("Saved"); loadMeta(); }catch(e){ toast(e.message,true); } }
 async function metaPage(id,store,remove){ if(remove&&!confirm("Stop receiving messages from this Page in Buzzin?")) return; try{ const r=await api("/api/meta/page",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,store,remove:!!remove})}); if(r.error) throw new Error(r.error); toast(remove?"Disconnected":"Saved"); loadMeta(); }catch(e){ toast(e.message,true); } }
 async function loadMailboxes(){
   try{
