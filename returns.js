@@ -543,7 +543,7 @@ async function list({ status, store, q, source, limit = 300 } = {}) {
   const r = await db(`SELECT * FROM hd_returns ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT $${args.length}`, args);
   const s = await settings();
   // Attach a direct label link so staff can open the prepaid label from the Returns page (no need to dig up the ticket).
-  return r.rows.map(rowToRec).map((x) => ({ ...x, fee_due: x.fee_override != null ? Number(x.fee_override) : feeFor(baseFee(x, s), s, { credit: x.refund_method === "store_credit", waived: false }), label_url: x.status === "cancelled" || x.source === "loop" ? null : `${linkBase(x.store, s)}/returns/label/${x.id}/${labelToken(x.id)}` }));
+  return r.rows.map(rowToRec).map((x) => ({ ...x, fee_due: x.fee_override != null ? Number(x.fee_override) : feeFor(baseFee(x, s), s, { credit: x.refund_method === "store_credit", waived: false }), label_url: x.ship_mode === "own" || x.status === "cancelled" || x.source === "loop" ? null : `${linkBase(x.store, s)}/returns/label/${x.id}/${labelToken(x.id)}` }));
 }
 // Money totals only count real returns since the last stats reset; voided (cancelled) labels cost nothing.
 const STATS_WHERE = `created_at >= $1 AND COALESCE((data->>'test_label')::boolean, false) = false`;
@@ -571,14 +571,15 @@ async function publicView(r) {
   const tok = labelToken(r.id), credit = r.refund_method === "store_credit";
   const sub = Number(r.est_subtotal) || 0, tax = Number(r.est_tax) || 0;
   const ex = await EX().forOrder(r.order_name);
-  const fee = r.fee_charged != null ? Number(r.fee_charged) : feeFor(baseFee(r, s), s, { credit, waived: ex.has("label_fee") });
+  const fee = r.fee_charged != null ? Number(r.fee_charged) : r.fee_override != null ? Number(r.fee_override) : feeFor(baseFee(r, s), s, { credit, waived: ex.has("label_fee") });
   const net = Math.max(0, round2(sub + tax - fee)), bonus = credit ? round2((net * Number(s.store_credit_bonus_pct)) / 100) : 0;
   const others = (await db(`SELECT * FROM hd_returns WHERE order_name=$1 AND id<>$2 ORDER BY created_at DESC`, [r.order_name, r.id])).rows.map(rowToRec).filter((x) => x.status !== "cancelled");
   return {
     id: r.id, token: tok, view_url: `${portalUrl(r.store, s)}?r=${r.id}.${tok}`, store: r.store,
     rma: r.rma, status: r.status, order_name: r.order_name, created_at: r.created_at, email: r.email, phone: r.phone || "", address: r.address || null, customer_name: r.customer_name,
     dropoff_days: s.void_unused_after_days, dropoff_by: new Date(new Date(r.created_at).getTime() + s.void_unused_after_days * 86400e3).toISOString(),
-    label_url: r.status === "cancelled" || r.source === "loop" ? null : `${linkBase(r.store, s)}/returns/label/${r.id}/${tok}`, print_url: r.status === "cancelled" || r.source === "loop" ? null : `${linkBase(r.store, s)}/returns/print/${r.id}/${tok}`,
+    ship_mode: r.ship_mode || "label",
+    label_url: r.status === "cancelled" || r.source === "loop" || r.ship_mode === "own" ? null : `${linkBase(r.store, s)}/returns/label/${r.id}/${tok}`, print_url: r.status === "cancelled" || r.source === "loop" || r.ship_mode === "own" ? null : `${linkBase(r.store, s)}/returns/print/${r.id}/${tok}`,
     tracking_number: r.tracking_number, tracking_url: r.tracking_url, label_emailed: r.label_emailed !== false && !r.test_label, test_label: !!r.test_label,
     refund_method: r.refund_method, items: r.items.map((i) => ({ title: i.title, variant: i.variant, quantity: i.quantity, unit_price: i.unit_price, image: i.image || null, reason: i.reason })),
     summary: { subtotal: round2(sub), tax: round2(tax), fee: round2(fee), bonus, bonus_pct: Number(s.store_credit_bonus_pct), total: r.status === "refunded" && r.refunded_amount != null ? Number(r.refunded_amount) : round2(net + bonus), final: r.status === "refunded" },
@@ -704,7 +705,8 @@ function shipFrom(s, a, address) {
   if (!from.address_line1 || !from.postal_code) throw httpError(400, "We need your address for the label.");
   return from;
 }
-async function create({ key, orderId, lines, refundMethod, address, source, ticketId, who, staffOverride, quoteToken }) {
+async function create({ key, orderId, lines, refundMethod, address, source, ticketId, who, staffOverride, quoteToken, shipping = "label", note = "" }) {
+  const own = shipping === "own" && source !== "portal";   // special case: the customer ships it back her own way — no label from us
   const s = await settings(), st = shopFor(key);
   if (!Array.isArray(lines) || !lines.length) throw httpError(400, "Pick at least one item to return.");
   if (refundMethod !== "original" && !(refundMethod === "store_credit" && s.store_credit_enabled)) throw httpError(400, "Pick how you'd like your refund.");
@@ -733,7 +735,9 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
   if (!chosen.length) throw httpError(400, "Pick at least one item to return.");
 
   const a = labelAddress(order) || {}, ad = address || {};
-  const from = shipFrom(s, a, address);
+  let from;
+  try { from = shipFrom(s, a, address); }
+  catch (e) { if (!own) throw e; from = { name: String(a.name || order.email || "Customer").slice(0, 60), address_line1: a.address1, address_line2: a.address2, city_locality: a.city, state_province: a.provinceCode, postal_code: a.zip }; }
 
   // a) Shopify return
   const cr = await gql(st, RETURN_CREATE, { input: { orderId: order.id, returnLineItems: chosen.map((c) => ({ fulfillmentLineItemId: c.fulfillmentLineItemId, quantity: c.quantity, returnReasonDefinitionId: c.reasonSid, returnReasonNote: (c.reasonName + (c.note ? " — " + c.note : "")).slice(0, 255) })) } });
@@ -748,7 +752,8 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
   // b) ShipStation label
   const weight = packageOz(s, chosen);
   let label; const linkNotes = [];
-  try { label = await buyLabel(s, from, weight, rma, { test: !!s.test_labels, key, notes: linkNotes, tracking: (order.fulfillments || []).flatMap((f) => (f.trackingInfo || []).map((t) => t.number)), orderName: order.name, email: order.email, items: chosen.map((c) => ({ title: c.title, variant: c.variantTitle, sku: c.sku, quantity: c.quantity, unitPrice: c.unitPrice, weightOz: c.weightOz })), reasons: chosen.map((c) => c.reasonName).join(", ") }); }
+  if (own) label = { own: true, labelId: null, labelUrl: null, trackingNumber: null, carrier: null, cost: null, test: false };
+  else try { label = await buyLabel(s, from, weight, rma, { test: !!s.test_labels, key, notes: linkNotes, tracking: (order.fulfillments || []).flatMap((f) => (f.trackingInfo || []).map((t) => t.number)), orderName: order.name, email: order.email, items: chosen.map((c) => ({ title: c.title, variant: c.variantTitle, sku: c.sku, quantity: c.quantity, unitPrice: c.unitPrice, weightOz: c.weightOz })), reasons: chosen.map((c) => c.reasonName).join(", ") }); }
   catch (err) {
     await gql(st, CANCEL, { id: sret.id }).catch(() => {});
     console.error("return label failed:", err.message);
@@ -757,10 +762,10 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
     core.slackPost(`⚠️ Return label failed for ${order.name} (${STORE_DEFS[key].name}): ${err.message}`).catch(() => {});
     throw httpError(502, source === "portal" ? "We couldn't create your shipping label. Please check your address, or email us and we'll help." : `Label failed: ${err.message}`);
   }
-  const turl = label.test ? "#" : trackingUrl(label.carrier, label.trackingNumber);
+  const turl = label.test ? "#" : own ? null : trackingUrl(label.carrier, label.trackingNumber);
   // Weight-based fee = what the label really cost. Never more than the price the portal showed the customer.
-  let labelFee = Number(s.label_fee);
-  if (s.label_fee_mode !== "flat") {
+  let labelFee = own ? 0 : Number(s.label_fee);
+  if (!own && s.label_fee_mode !== "flat") {
     let shown = null;
     if (quoteToken) { try { const q = verify(quoteToken); if (q.t === "q" && q.o === order.id && String(q.z) === String(from.postal_code) && Math.round(q.w) === Math.round(weight)) shown = Number(q.f); } catch {} }
     const cost = label.cost != null && Number(label.cost) > 0 ? Number(label.cost) : null;
@@ -779,11 +784,12 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
     order_id: order.id, order_name: order.name, customer_id: order.customer ? order.customer.id : null, email: order.email, customer_name: from.name,
     currency: order.currencyCode, refund_method: refundMethod, shopify_return_id: sret.id, shopify_return_name: sret.name,
     label_id: label.labelId, label_src: label.labelUrl, label_cost: label.cost, label_fee: round2(labelFee), weight_oz: Math.round(weight), tracking_number: label.trackingNumber, tracking_url: turl, tracking_code: "NY",
+    ship_mode: own ? "own" : "label", ...(own ? { fee_override: 0 } : {}), staff_note: String(note || "").slice(0, 500) || null,
     est_subtotal: round2(chosen.reduce((t, c) => t + c.unitPrice * c.quantity, 0)), est_tax: estTax, test_label: !!s.test_labels,
     exception: EX().describe(ex, ["return_window", "final_sale", "label_fee", "dropoff_deadline"]) || null,
     phone: String(ad.phone || a.phone || ""), address: { name: from.name, address1: from.address_line1, address2: from.address_line2 || "", city: from.city_locality, state: from.state_province, zip: from.postal_code },
     items: chosen.map((c) => ({ fli: c.fulfillmentLineItemId, line_item_id: c.lineItemId, title: c.title, variant: c.variantTitle, sku: c.sku, quantity: c.quantity, unit_price: c.unitPrice, reason: c.reasonName, note: c.note, image: c.image || null })),
-  }, `Return ${sret.name} created (${source}${who ? " · " + who : ""}); ${label.carrier || ""} label ${label.trackingNumber}${label.cost != null ? ` ($${label.cost}${label.test ? " quote" : ""})` : ""}${label.test ? " — TEST MODE: no label bought, nothing charged, customer not emailed" : ""}${EX().describe(ex, ["return_window", "final_sale", "label_fee", "dropoff_deadline"]) ? ` · ${EX().describe(ex, ["return_window", "final_sale", "label_fee", "dropoff_deadline"])}` : ""}`);
+  }, own ? `Return ${sret.name} created (${source}${who ? " · " + who : ""}) — the customer ships it back herself (no label from us, no return shipping fee)${note ? " · " + note : ""}` : `Return ${sret.name} created (${source}${who ? " · " + who : ""}); ${label.carrier || ""} label ${label.trackingNumber}${label.cost != null ? ` ($${label.cost}${label.test ? " quote" : ""})` : ""}${label.test ? " — TEST MODE: no label bought, nothing charged, customer not emailed" : ""}${EX().describe(ex, ["return_window", "final_sale", "label_fee", "dropoff_deadline"]) ? ` · ${EX().describe(ex, ["return_window", "final_sale", "label_fee", "dropoff_deadline"])}` : ""}`);
 
   if (!label.test && linkNotes.length) await update(rec.id, {}, "ShipStation: " + linkNotes.join("; "));
   // Our branded confirmation email (portal returns). If it can't be sent, Shopify's own label email goes out instead.
@@ -793,7 +799,20 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
     catch (e) { console.error("return email:", e.message); await update(rec.id, {}, "Our return email failed (" + e.message + ") — Shopify's label email sent instead"); }
   }
   // c) Hand the label to Shopify → Shopify emails it to the customer. (Not in test mode — no real label exists.)
-  if (!label.test) try {
+  if (own) {
+    // Tell her where to send it and to reply with tracking. On the ticket thread if there is one.
+    const ra = s.return_address || {}, def = STORE_DEFS[key];
+    const addr = [ra.name || ra.company_name || def.name, ra.company_name && ra.name ? ra.company_name : null, ra.address_line1, ra.address_line2, `${ra.city_locality || ""}, ${ra.state_province || ""} ${ra.postal_code || ""}`.trim()].filter(Boolean).join("\n");
+    const first = String(from.name || "").split(" ")[0] || "there";
+    const text = `Hi ${first},\n\nYour return ${rma} for order ${order.name} is approved:\n${chosen.map((c) => `• ${c.quantity}× ${c.title}${c.variantTitle ? " (" + c.variantTitle + ")" : ""}`).join("\n")}\n\nPlease ship it back to us with the carrier of your choice:\n\n${addr}\n\nWrite ${rma} on the package or a note inside so we can match it. Once it's on its way, just reply to this email with the tracking number. Your ${refundMethod === "store_credit" ? "store credit" : "refund"} goes out as soon as it arrives.\n\n— The ${def.name} Team`;
+    let sentTo = null;
+    try {
+      if (ticketId) { await core.sendReply({ ticketId: String(ticketId), text, who: who || "Returns" }); sentTo = ticketId; }
+      else { const r = await core.sendNewEmail({ mailbox: def.support, to: order.email, subject: `Your return ${rma} — where to send it`, text, who: who || "Returns", tags: ["return", "return-own-shipping"], name: from.name }); sentTo = r && r.ticket_id; if (sentTo) await update(rec.id, { ticket_id: sentTo }); }
+      await update(rec.id, { instructions_sent: true }, "Return address and instructions emailed to the customer");
+    } catch (e) { await update(rec.id, {}, "Couldn't email the return instructions: " + e.message); }
+  }
+  if (!label.test && !own) try {
     const det = await gql(st, RETURN_DETAIL, { id: sret.id });
     const rfo = det.return.reverseFulfillmentOrders.nodes[0];
     if (rfo) {
@@ -804,7 +823,7 @@ async function create({ key, orderId, lines, refundMethod, address, source, tick
   } catch (e) { await update(rec.id, { label_emailed: false }, "Shopify didn't email the label: " + e.message); }
 
   await core.audit({ ticketId: ticketId || null, kind: "return-created", detail: `${rma} · ${order.name} · ${chosen.map((c) => `${c.quantity}× ${c.title}`).join(", ")} · ${refundMethod === "store_credit" ? "store credit" : "refund"}`, who: who || "customer (portal)", target: rec.id });
-  core.slackPost(`↩️ Return ${rma} started for ${order.name} (${STORE_DEFS[key].name}) — ${chosen.map((c) => `${c.quantity}× ${c.title} (${c.reasonName})`).join(", ")} · ${refundMethod === "store_credit" ? "store credit" : "refund to card"}${source === "portal" ? " · via portal" : who ? ` · by ${who}` : ""}`).catch(() => {});
+  core.slackPost(`↩️ Return ${rma}${own ? " (customer ships it herself)" : ""} started for ${order.name} (${STORE_DEFS[key].name}) — ${chosen.map((c) => `${c.quantity}× ${c.title} (${c.reasonName})`).join(", ")} · ${refundMethod === "store_credit" ? "store credit" : "refund to card"}${source === "portal" ? " · via portal" : who ? ` · by ${who}` : ""}`).catch(() => {});
   return getRec(rec.id);
 }
 // Live label price for what the customer picked + the address they confirmed. Returns a signed quote the
@@ -834,7 +853,7 @@ async function submitPortal(body) {
   return publicView(rec);
 }
 // From a Buzzin ticket (staff, or Emily's approved action). Saves the label PDF so it rides along on the next reply.
-async function createForTicket({ orderName, lines, refundMethod, ticketId, who, staffOverride }) {
+async function createForTicket({ orderName, lines, refundMethod, ticketId, who, staffOverride, shipping, note }) {
   const key = keyForOrderName(orderName); if (!key) throw httpError(400, "Order number must start with LB or LBO.");
   const st = shopFor(key);
   const order = await findOrder(st, STORE_DEFS[key], orderName, null);
@@ -855,7 +874,7 @@ async function createForTicket({ orderName, lines, refundMethod, ticketId, who, 
     if (/^other\b/i.test(r.name) && String(note || "").trim().length < 3) note = raw.trim().length >= 3 && !/^(gid:|rr_)/.test(raw) ? raw.trim() : "Requested through customer service";
     return { fulfillmentLineItemId: it.fulfillmentLineItemId, quantity: l.quantity || 1, reasonId: r.id, note };
   });
-  const rec = await create({ key, orderId: order.id, lines: mapped, refundMethod: refundMethod || "original", source: "staff", ticketId, who, staffOverride });
+  const rec = await create({ key, orderId: order.id, lines: mapped, refundMethod: refundMethod || "original", source: "staff", ticketId, who, staffOverride, shipping, note });
   let file = null;
   if (ticketId && rec.label_src) {
     try {
@@ -868,7 +887,7 @@ async function createForTicket({ orderName, lines, refundMethod, ticketId, who, 
 
 /* ---------------- 3. refund once it's back ---------------- */
 // Staff edit before the refund goes out: switch refund ↔ store credit, and/or change the return-shipping deduction.
-async function editReturn(rec, { refund_method, fee }, who) {
+async function editReturn(rec, { refund_method, fee, tracking, carrier }, who) {
   if (["refunded", "cancelled"].includes(rec.status)) throw new Error("This return is already " + rec.status + " — it can't be changed.");
   const patch = {}, said = [];
   if (refund_method != null && refund_method !== rec.refund_method) {
@@ -885,6 +904,13 @@ async function editReturn(rec, { refund_method, fee }, who) {
       if (!(f >= 0) || f > 500) throw new Error("Enter a return shipping amount of $0 or more.");
       if (f !== (rec.fee_override != null ? Number(rec.fee_override) : null)) { patch.fee_override = f; said.push(f === 0 ? "return shipping not charged" : `return shipping set to $${f.toFixed(2)}`); }
     }
+  }
+  if (tracking !== undefined && String(tracking || "").trim() !== String(rec.tracking_number || "")) {
+    if (rec.label_id) throw new Error("This return has our prepaid label — its tracking can't be changed.");
+    const num = String(tracking || "").replace(/\s+/g, "").toUpperCase();
+    const guess = num ? (carrier || (emily().carrierFromNumber(num) || {}).name || "USPS") : null;
+    Object.assign(patch, { tracking_number: num || null, carrier: guess, tracking_url: num ? trackingUrl(guess, num) : null, tracking_code: num ? "NY" : null, tracking_text: null });
+    said.push(num ? `tracking added: ${guess} ${num}` : "tracking removed");
   }
   if (!said.length) return rec;
   await core.audit({ ticketId: rec.ticket_id || null, kind: "return-edited", detail: `${rec.rma} · ${said.join(" · ")}`, who, target: rec.id }).catch(() => {});
@@ -959,7 +985,7 @@ async function cancel(rec, why, who) {
   if (rec.status === "refunded") throw new Error("Already refunded");
   let voided = false, why2 = "";
   if (!rec.label_id && rec.source === "loop") { voided = false; why2 = " (Loop label — nothing to void from Buzzin)"; }
-  else if (!rec.label_id) { voided = true; why2 = " (test — no label was bought)"; }
+  else if (!rec.label_id) { voided = true; why2 = rec.ship_mode === "own" ? " (customer was shipping it herself — no label to void)" : " (test — no label was bought)"; }
   else { try { const v = await voidLabel(rec.label_id); voided = v.ok; if (!v.ok) why2 = ` — ShipStation said: ${v.message || "void refused"}. Void it in ShipStation or ask ShipStation for a refund`; } catch (e) { why2 = ` — ${e.message}`; } }
   try { await gql(shopFor(rec.store), CANCEL, { id: rec.shopify_return_id }); } catch (e) { await update(rec.id, {}, "Shopify cancel failed: " + e.message); }
   await core.audit({ ticketId: rec.ticket_id || null, kind: "return-cancelled", detail: `${rec.rma} · ${why}`, who: who || "system", target: rec.id });
@@ -969,6 +995,7 @@ async function cancel(rec, why, who) {
 /* ---------------- 5. tracking poller ---------------- */
 async function checkOne(rec) {
   const s = await settings();
+  if (rec.ship_mode === "own" && !rec.tracking_number) return;   // waiting for her to ship it and send tracking
   const t = rec.label_id ? await track(rec.label_id) : await trackNumber(rec.tracking_number, rec.carrier);
   if (t.code !== rec.tracking_code) rec = await update(rec.id, { tracking_code: t.code, tracking_text: t.text }, `Tracking: ${t.code} ${t.text}`.trim());
   if (t.code === "DE" || t.code === "SP") {
@@ -989,7 +1016,7 @@ async function checkOne(rec) {
       return;
     }
   }
-  if (moving) return;
+  if (moving || rec.ship_mode === "own") return;   // no drop-off deadline / auto-close when she ships it her own way
   const age = (Date.now() - new Date(rec.created_at).getTime()) / 86400e3;
   const unused = rec.status === "label_created" && ["NY", "UN"].includes(t.code) && !(await EX().forOrder(rec.order_name)).has("dropoff_deadline");
   if (unused && s.void_unused_after_days > 0 && age >= s.void_unused_after_days) {

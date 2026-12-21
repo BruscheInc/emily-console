@@ -1560,12 +1560,13 @@ app.post("/api/returns/create", async (req, res) => {
   if (!guard(req, res)) return;
   try {
     const b = req.body || {}, who = actorOf(req), ticketId = b.ticket_id ? Number(b.ticket_id) : null;
-    const { rec, file } = await R.createForTicket({ orderName: b.order, lines: b.lines || [], refundMethod: b.refund_method, ticketId, who, staffOverride: !!b.override });
+    const { rec, file } = await R.createForTicket({ orderName: b.order, lines: b.lines || [], refundMethod: b.refund_method, ticketId, who, staffOverride: !!b.override, shipping: b.shipping === "own" ? "own" : "label", note: b.note });
     if (ticketId && file) {   // ride along on the next reply, same as an applied Emily action
       await db(`INSERT INTO emily_actions (id,kind,title,summary,ticket_id,input,status,result,decided_by,decided_at,files) VALUES ($1,'return_manual',$2,$3,$4,$5,'applied',$6,$7,now(),$8)`,
         ["act_" + crypto.randomUUID(), `Return + label — ${rec.order_name}`, `Return ${rec.rma}`, String(ticketId), JSON.stringify(b), `Return ${rec.rma} · label ${rec.tracking_number}`, who, JSON.stringify([{ ...file, sent: false }])]);
       await addNote({ ticketId, text: `↩️ Return ${rec.rma} created by ${who} — ${rec.items.map((i) => `${i.quantity}× ${i.title}`).join(", ")} · label ${rec.tracking_number}${rec.test_label ? " (TEST label)" : ""}. The label PDF is attached to your next reply.`, who });
     }
+    if (ticketId && rec.ship_mode === "own") await addNote({ ticketId, text: `↩️ Return ${rec.rma} created by ${who} — ${rec.items.map((i) => `${i.quantity}× ${i.title}`).join(", ")}. Customer ships it back herself (no label, no return shipping fee). She was emailed the return address; add her tracking on the Returns page when she sends it.` }).catch(() => {});
     res.json({ ok: true, record: rec, attached: !!file });
   } catch (e) { retErr(res, e); }
 });
@@ -1618,7 +1619,7 @@ app.post("/api/returns/:id/:act", async (req, res) => {
     if (act === "refund") await R.refund(rec, { force: true, who });
     else if (act === "accept") await R.acceptAtWarehouse(rec, { who, items: (req.body || {}).items, note: (req.body || {}).note, all: !!(req.body || {}).all });
     else if (act === "track") await R.checkOne(rec);
-    else if (act === "edit") await R.editReturn(rec, { refund_method: (req.body || {}).refund_method, fee: (req.body || {}).fee }, who);
+    else if (act === "edit") await R.editReturn(rec, { refund_method: (req.body || {}).refund_method, fee: (req.body || {}).fee, tracking: (req.body || {}).tracking, carrier: (req.body || {}).carrier }, who);
     else if (act === "cancel") await R.cancel(rec, `Cancelled by ${who}`, who);
     else if (act === "ignore") { const note = String((req.body || {}).note || "").slice(0, 300); await R.update(rec.id, { ignored_at: new Date().toISOString(), ignored_by: who, ignored_note: note || null }, `Ignored by ${who}${note ? ` — ${note}` : ""}`); }
     else if (act === "unignore") await R.update(rec.id, { ignored_at: null, ignored_by: null, ignored_note: null }, `Put back on the list by ${who}`);

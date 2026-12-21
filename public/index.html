@@ -2089,7 +2089,7 @@ function renderAnalytics(){
   const rows=d.list.filter(r=>r.status!=="cancelled"&&r.items.some(i=>(!RA.reason||i.reason===RA.reason)&&(!RA.product||i.title===RA.product)));
   const filt=[RA.reason&&`reason “${esc(RA.reason)}”`,RA.product&&`product “${esc(RA.product)}”`].filter(Boolean).join(" and ");
   h+=`<div class="ra-card ra-wide"><div class="ra-ch"><b>Returns in this range${filt?` — ${filt}`:""}</b>${filt?`<button class="btn sec xs" onclick="RA.reason='';RA.product='';renderAnalytics()">Clear filter</button>`:`<span class="ra-mut">${rows.length} return${rows.length===1?"":"s"}</span>`}</div>
-    ${rows.length?`<div class="ra-scroll"><table class="ra-t"><thead><tr><th>Return</th><th>Customer</th><th>Items &amp; reasons</th><th>Choice</th><th>Status</th><th class="n">Value</th></tr></thead><tbody>${rows.slice(0,200).map(r=>`<tr onclick="RET_F={status:'',store:'',q:${esc(JSON.stringify(r.rma))}};setView('returns')"><td><b>${esc(r.rma)}</b><div class="ra-mut">${esc(r.order)} · ${fmtShort(r.created_at)}</div></td><td>${esc(r.customer||"")}<div class="ra-mut">${esc(r.email||"")}</div></td><td>${r.items.map(i=>`<div>${i.quantity}× ${esc(i.title)}${i.variant?` <span class="ra-mut">${esc(i.variant)}</span>`:""} — <i>${esc(i.reason||"")}</i></div>`).join("")}</td><td>${r.method==="store_credit"?"Store credit":"Card"}</td><td><span class="chip ${RET_CHIP[r.status]||""}">${esc(RET_LABEL[r.status]||r.status)}</span></td><td class="n">${money(r.status==="refunded"?r.refunded:r.value)}</td></tr>`).join("")}</tbody></table>${rows.length>200?`<div class="ra-emp">Showing the latest 200 — narrow the range or export CSV for all.</div>`:""}</div>`:'<div class="ra-emp">No returns match.</div>'}</div>`;
+    ${rows.length?`<div class="ra-scroll"><table class="ra-t"><thead><tr><th>Return</th><th>Customer</th><th>Items &amp; reasons</th><th>Choice</th><th>Status</th><th class="n">Value</th></tr></thead><tbody>${rows.slice(0,200).map(r=>`<tr onclick="RET_F={status:'',store:'',q:${esc(JSON.stringify(r.rma))}};setView('returns')"><td><b>${esc(r.rma)}</b><div class="ra-mut">${esc(r.order)} · ${fmtShort(r.created_at)}</div></td><td>${esc(r.customer||"")}<div class="ra-mut">${esc(r.email||"")}</div></td><td>${r.items.map(i=>`<div>${i.quantity}× ${esc(i.title)}${i.variant?` <span class="ra-mut">${esc(i.variant)}</span>`:""} — <i>${esc(i.reason||"")}</i></div>`).join("")}</td><td>${r.method==="store_credit"?"Store credit":"Card"}</td><td><span class="chip ${RET_CHIP[r.status]||""}">${esc(r.ship_mode==="own"&&r.status==="label_created"?(r.tracking_number?"Customer shipped":"Waiting for customer to ship"):(RET_LABEL[r.status]||r.status))}</span>${r.ship_mode==="own"?' <span class="chip" style="font-size:10.5px">own shipping</span>':""}</td><td class="n">${money(r.status==="refunded"?r.refunded:r.value)}</td></tr>`).join("")}</tbody></table>${rows.length>200?`<div class="ra-emp">Showing the latest 200 — narrow the range or export CSV for all.</div>`:""}</div>`:'<div class="ra-emp">No returns match.</div>'}</div>`;
 
   h+=`<div class="ra-foot">Counting returns from ${fmtDay(d.stats_since)} on (test returns left out). Cancelled returns are excluded from totals; their labels were voided. Days are Central time.</div></div>`;
   w.innerHTML=h;
@@ -2144,6 +2144,7 @@ async function loadReturns(silent){
       <div class="rc-portals">${Object.values(d.stores).map(portalCard).join("")}
         <div class="rc-quick"><div class="rc-pn">Quick actions</div>
           <button class="btn sec" onclick="setView('returns_analytics')">📊 Return analytics</button>
+          <button class="btn sec" onclick="manualReturn()">➕ Manual return</button>
           <button class="btn sec" onclick="retExceptions()">✨ Order exceptions</button>
           <a class="btn sec" href="/email-studio" target="_blank" rel="noopener">✉️ Customer emails</a>
           <button class="btn sec" onclick="retPoll(this)">↻ Check tracking</button>
@@ -2181,7 +2182,7 @@ async function loadReturns(silent){
         const act=!["refunded","cancelled"].includes(r.status);
         h+=`<tr><td colspan="6" style="background:var(--panel2);padding:14px 22px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;font-size:13px">
           <div>${r.items.map((i,idx)=>`<div class="whrow"><div style="flex:1">${i.quantity}× ${esc(i.title)}${i.variant?` <span class="exc" style="display:inline">${esc(i.variant)}</span>`:""} · ${money(i.unit_price)} · <i>${esc(i.reason)}</i>${i.note?` — “${esc(i.note)}”`:""}</div>${whCell(r,i,idx)}</div>`).join("")}
-            <div style="margin-top:8px">Tracking <a href="${esc(r.tracking_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(r.tracking_number)}</a>${r.tracking_text?" · "+esc(r.tracking_text):""} · ${r.source==="loop"?`Loop label${r.loop_tracking_url?` (<a href="${esc(r.loop_tracking_url)}" target="_blank" rel="noopener" style="color:var(--accent)">Loop tracking</a>)`:""}`:"label "+money(r.label_cost)}${r.label_emailed===false?' · <span style="color:#c0392b">Shopify did not email the label</span>':""}</div>
+            ${r.ship_mode==="own"?`<div style="margin-top:8px">Customer ships it herself · ${r.tracking_number?`tracking <a href="${esc(r.tracking_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(r.carrier||"")} ${esc(r.tracking_number)}</a>${r.tracking_text?" · "+esc(r.tracking_text):""}`:"<b>no tracking yet</b>"} ${act?`<button class="btn sec xs" style="margin-left:6px" onclick="event.stopPropagation();retTracking('${r.id}')"><i class="ti ti-truck"></i> ${r.tracking_number?"Change":"Add"} tracking</button>`:""}${r.staff_note?`<div class="exc" style="display:block">Note: ${esc(r.staff_note)}</div>`:""}</div>`:`<div style="margin-top:8px">Tracking <a href="${esc(r.tracking_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(r.tracking_number)}</a>${r.tracking_text?" · "+esc(r.tracking_text):""} · ${r.source==="loop"?`Loop label${r.loop_tracking_url?` (<a href="${esc(r.loop_tracking_url)}" target="_blank" rel="noopener" style="color:var(--accent)">Loop tracking</a>)`:""}`:"label "+money(r.label_cost)}${r.label_emailed===false?' · <span style="color:#c0392b">Shopify did not email the label</span>':""}</div>`}
             ${r.feedback?`<div style="margin-top:8px">Customer feedback: experience <b>${r.feedback.ease||"—"}/5</b> · buy again <b>${r.feedback.again||"—"}/5</b>${r.feedback.note?` — “${esc(r.feedback.note)}”`:""}</div>`:""}
             ${r.warehouse&&r.warehouse.accepted_at?`<div style="margin-top:8px">📦 <b>All items checked in</b> ${fmt(r.warehouse.accepted_at)}${(r.warehouse.lines||[]).some(l=>l.received!==l.expected)?` — <span style="color:#c0392b">${r.warehouse.lines.filter(l=>l.received!==l.expected).map(l=>`${esc(l.title)}: got ${l.received} of ${l.expected}`).join("; ")}</span>`:" — everything received"}${r.warehouse.note?` · “${esc(r.warehouse.note)}”`:""}</div>`:""}
             <div class="exc" style="display:block">Shopify return ${esc(r.shopify_return_name||"")}${r.ticket_id?` · <a href="#" onclick="event.stopPropagation();openTicket(${r.ticket_id});return false" style="color:var(--accent)">ticket ${r.ticket_id}</a>`:""}</div>
@@ -2457,27 +2458,47 @@ async function retExceptions(prefill){
 async function exRemove(id,name){ if(!confirm("Remove the exception for "+name+"? Normal rules apply again right away."))return;
   try{ const r=await api(`/api/returns/exceptions/${id}/remove`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); if(r.error)throw new Error(r.error); toast("Exception removed"); }catch(e){ toast(e.message,true); } retExceptions(); }
 // From a ticket's order panel: build the return here, label PDF rides on the next reply.
-async function returnModal(){
-  const o=ORDER; if(!o)return; closeModal();
+function manualReturn(){
+  const n=prompt("Manual return — order number (e.g. LB191494):"); if(!n||!n.trim())return;
+  returnModal({name:n.trim().replace(/^#/,"").toUpperCase()},true);
+}
+async function retTracking(id){
+  const r=RET_RECS[id]; if(!r)return;
+  const t=prompt(`Tracking number the customer sent for ${r.rma}:`, r.tracking_number||""); if(t===null)return;
+  try{ const x=await api(`/api/returns/${id}/edit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tracking:t.trim()})}); if(x.error)throw new Error(x.error); toast(t.trim()?"Tracking saved — Buzzin will follow it and refund when it arrives":"Tracking removed"); loadReturns(true); }catch(e){ toast(e.message,true); }
+}
+async function returnModal(order,manual){
+  const o=order||ORDER; if(!o)return; closeModal();
+  const ticket=manual?null:CUR;
   let p; try{ p=await api("/api/returns/order/"+encodeURIComponent(o.name)); if(p.error)throw new Error(p.error); }catch(e){ toast(e.message,true); return; }
   const op=p.options, ropts=p.reasons.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("");
   const m=document.createElement("div"); m.id="modal"; m.className="modal"; m.onclick=(e)=>{if(e.target===m)closeModal();};
-  m.innerHTML=`<div class="box"><h3>Start a return</h3><div class="sub">${esc(p.order.name)} · prepaid ShipStation label · ${op.window_days}-day window · ${op.fee_waived?"label fee waived (goodwill)":op.fee_mode==="flat"?`$${Number(op.label_fee).toFixed(2)} label fee off the refund`:"label fee = the label's price (based on weight) off the refund"}</div>
+  m.innerHTML=`<div class="box"><h3>${manual?"Manual return":"Start a return"}</h3><div class="sub">${esc(p.order.name)}${p.order.email?" · "+esc(p.order.email):""} · ${op.window_days}-day window · ${op.fee_waived?"label fee waived (goodwill)":op.fee_mode==="flat"?`$${Number(op.label_fee).toFixed(2)} label fee off the refund`:"label fee = the label's price (based on weight) off the refund"}</div>
     ${(p.existing||[]).filter(r=>r.status!=="cancelled").map(r=>`<div class="warn" style="color:var(--ink);background:var(--panel2);border-color:var(--line)">Already has return ${esc(r.rma)} (${esc(RET_LABEL[r.status]||r.status)}): ${esc(r.items.map(i=>i.quantity+"× "+i.title).join(", "))}</div>`).join("")}
     ${p.items.map((it,n)=>`<div style="border-top:1px solid var(--line);padding:8px 0;margin-top:6px"><label class="chk" style="margin-top:0"><input type="checkbox" id="rt-${n}" ${it.returnable_qty>0?"":"disabled"}> <span><b>${esc(it.title)}</b> <span style="color:var(--muted)">${esc(it.variant||"")} · ${money(it.unit_price)}</span>${it.eligible?"":` <span class="chip skip">${esc(it.why||"not returnable")}</span>`}</span></label>
       <div class="grid3" style="grid-template-columns:70px 1fr"><select id="rtq-${n}">${Array.from({length:Math.max(1,it.returnable_qty)},(_,k)=>`<option>${k+1}</option>`).join("")}</select><select id="rtr-${n}">${ropts}</select></div></div>`).join("")||'<div class="empty">Nothing on this order can be returned (not shipped yet, or already returned).</div>'}
     <label>Refund as</label><select id="rt-m"><option value="original">Refund to original payment (minus ${op.fee_waived?"no":op.fee_mode==="flat"?`$${Number(op.label_fee).toFixed(2)}`:"the weight-based"} label fee)</option>${op.store_credit_enabled?`<option value="store_credit">Store credit + ${op.store_credit_bonus_pct}% bonus</option>`:""}</select>
-    ${p.items.some(i=>!i.eligible&&i.returnable_qty>0)?`<label class="chk"><input type="checkbox" id="rt-ov"> Override policy (allow items outside the window / final sale)</label>`:""}
-    <div style="color:var(--muted);font-size:12px;margin-top:10px">Creates the Shopify return, buys the label, emails it to the customer, and attaches the PDF to your next reply on this ticket. The refund goes out automatically once the package is delivered back.</div>
+    <label>Return shipping</label>
+    <label class="chk" style="margin-top:2px"><input type="radio" name="rt-ship" value="label" checked onchange="rtShipHint()"> <span><b>We send a prepaid label</b> <span style="color:var(--muted)">— label fee comes off the refund as usual</span></span></label>
+    <label class="chk" style="margin-top:4px"><input type="radio" name="rt-ship" value="own" onchange="rtShipHint()"> <span><b>Customer ships it herself</b> <span style="color:var(--muted)">— her own carrier, no label and no return shipping fee. She's emailed our return address and replies with tracking.</span></span></label>
+    ${p.items.some(i=>!i.eligible&&i.returnable_qty>0)||manual?`<label class="chk"><input type="checkbox" id="rt-ov" ${manual&&p.items.some(i=>!i.eligible&&i.returnable_qty>0)?"checked":""}> Override policy (allow items outside the window / final sale)</label>`:""}
+    <label>Note for the team (optional)</label><input type="text" id="rt-note" placeholder="e.g. Special case — approved by Jose">
+    <div id="rt-hint" style="color:var(--muted);font-size:12px;margin-top:10px"></div>
     <div class="foot"><button class="btn sec" onclick="closeModal()">Back</button><button class="btn" id="rt-go">Create return + label</button></div></div>`;
   document.body.appendChild(m);
+  window.rtShipHint=()=>{ const own=(document.querySelector('input[name="rt-ship"]:checked')||{}).value==="own";
+    $("rt-hint").textContent=own?`Creates the Shopify return and emails ${p.order.email||"the customer"} where to send it${ticket?" (on this ticket)":""}. No label is bought. Add her tracking on the Returns page when she sends it — the refund goes out once it arrives or the warehouse checks it in.`
+      :`Creates the Shopify return, buys the label and emails it to the customer${ticket?", and attaches the PDF to your next reply on this ticket":""}. The refund goes out automatically once the package is delivered back.`;
+    $("rt-go").textContent=own?"Create return":"Create return + label"; };
+  rtShipHint();
   $("rt-go").onclick=async()=>{
     const lines=p.items.map((it,n)=>$("rt-"+n)&&$("rt-"+n).checked?{fulfillmentLineItemId:it.fulfillmentLineItemId,quantity:Number($("rtq-"+n).value),reasonId:$("rtr-"+n).value}:null).filter(Boolean);
     if(!lines.length){toast("Pick at least one item.",true);return;}
-    const go=$("rt-go"); go.disabled=true; go.textContent="Buying label…";
-    try{ const r=await api("/api/returns/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:o.name,lines,refund_method:$("rt-m").value,ticket_id:CUR,override:!!($("rt-ov")&&$("rt-ov").checked)})});
-      if(r.error)throw new Error(r.error); toast(`Return ${r.record.rma} created${r.attached?" — label attached to your reply":""}`); closeModal(); if(CUR)openTicket(CUR); loadCounts(); }
-    catch(e){ toast(e.message,true); go.disabled=false; go.textContent="Create return + label"; }
+    const ship=(document.querySelector('input[name="rt-ship"]:checked')||{}).value||"label";
+    const go=$("rt-go"); go.disabled=true; go.textContent=ship==="own"?"Creating…":"Buying label…";
+    try{ const r=await api("/api/returns/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:p.order.name||o.name,lines,refund_method:$("rt-m").value,ticket_id:ticket,override:!!($("rt-ov")&&$("rt-ov").checked),shipping:ship,note:$("rt-note").value.trim()})});
+      if(r.error)throw new Error(r.error); toast(`Return ${r.record.rma} created${ship==="own"?" — customer emailed where to send it":r.attached?" — label attached to your reply":""}`); closeModal(); if(ticket)openTicket(ticket); loadCounts(); if(manual&&typeof loadReturns==="function")loadReturns(); }
+    catch(e){ toast(e.message,true); go.disabled=false; rtShipHint(); }
   };
 }
 /* ---------- Emily's replies: website chats + emails she sent / tickets she closed on her own ---------- */
