@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.95 — 2026-12-21
+- Start a return: opens a centered search window instead of the browser prompt. Find the order by number, customer name, email, phone or address across both stores, then click it to build the return.
+
 ## 0.0.94 — 2026-12-21
 - Returns: the "Manual return" button is now called "Start a return".
 

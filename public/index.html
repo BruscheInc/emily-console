@@ -2458,9 +2458,35 @@ async function retExceptions(prefill){
 async function exRemove(id,name){ if(!confirm("Remove the exception for "+name+"? Normal rules apply again right away."))return;
   try{ const r=await api(`/api/returns/exceptions/${id}/remove`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); if(r.error)throw new Error(r.error); toast("Exception removed"); }catch(e){ toast(e.message,true); } retExceptions(); }
 // From a ticket's order panel: build the return here, label PDF rides on the next reply.
+// Start a return from the Returns page: find the order by number, name, email, phone or address, then pick it.
 function manualReturn(){
-  const n=prompt("Start a return — order number (e.g. LB191494):"); if(!n||!n.trim())return;
-  returnModal({name:n.trim().replace(/^#/,"").toUpperCase()},true);
+  closeModal();
+  const m=document.createElement("div"); m.id="modal"; m.className="modal"; m.onclick=(e)=>{if(e.target===m)closeModal();};
+  m.innerHTML=`<div class="box" style="max-width:640px;width:calc(100% - 32px)" onclick="event.stopPropagation()"><h3>Start a return</h3>
+    <div class="sub">Find the order by number, customer name, email, phone or address.</div>
+    <input type="text" id="mr-q" class="rc-in" placeholder="e.g. LB191494, Jane Smith, jane@email.com, 123 Oak St" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:6px">
+    <div id="mr-res" style="margin-top:10px;max-height:52vh;overflow:auto"><div class="exc" style="display:block;padding:8px 2px">Type to search both stores.</div></div>
+    <div class="foot"><button class="btn sec" onclick="closeModal()">Close</button></div></div>`;
+  document.body.appendChild(m);
+  const inp=$("mr-q"); inp.focus();
+  let t=null, seq=0;
+  const run=async()=>{
+    const q=inp.value.trim(), res=$("mr-res"); if(!res) return;
+    if(q.length<2){ res.innerHTML='<div class="exc" style="display:block;padding:8px 2px">Type to search both stores.</div>'; return; }
+    const my=++seq; res.innerHTML='<div class="exc" style="display:block;padding:8px 2px">Searching…</div>';
+    try{
+      const d=await api(`/api/orders/list?store=all&status=all&q=${encodeURIComponent(q)}`); if(my!==seq) return;
+      const rows=(d.rows||[]).slice(0,25);
+      if(!rows.length){ res.innerHTML=`<div class="exc" style="display:block;padding:8px 2px">No orders found for “${esc(q)}”.</div>`; return; }
+      res.innerHTML=rows.map(o=>`<div class="mr-row" data-n="${esc(o.name)}" style="display:flex;gap:12px;align-items:center;padding:10px 8px;border-top:1px solid var(--line);cursor:pointer;border-radius:8px">
+        <div style="min-width:96px"><b>${esc(o.name)}</b><div class="exc" style="display:block">${fmtDay(o.created_at)}</div></div>
+        <div style="flex:1;min-width:0"><div>${esc(o.customer||"—")}${o.cancelled?' <span class="chip">cancelled</span>':""}</div><div class="exc" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc([o.email,o.place].filter(Boolean).join(" · "))}</div></div>
+        <div style="text-align:right;min-width:110px"><div>${money(o.total)}</div><div class="exc" style="display:block">${o.items} item${o.items===1?"":"s"} · ${esc(o.store_key==="lbo"?"Outlet":"LB")}</div></div></div>`).join("");
+      res.querySelectorAll(".mr-row").forEach(el=>{ el.onmouseenter=()=>el.style.background="var(--panel2)"; el.onmouseleave=()=>el.style.background=""; el.onclick=()=>returnModal({name:el.dataset.n.replace(/^#/,"")},true); });
+    }catch(e){ if(my===seq) res.innerHTML=`<div class="exc" style="display:block;padding:8px 2px;color:#c0392b">${esc(e.message)}</div>`; }
+  };
+  inp.oninput=()=>{ clearTimeout(t); t=setTimeout(run,400); };
+  inp.onkeydown=(e)=>{ if(e.key==="Enter"){ clearTimeout(t); run(); } if(e.key==="Escape") closeModal(); };
 }
 async function retTracking(id){
   const r=RET_RECS[id]; if(!r)return;
