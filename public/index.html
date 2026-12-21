@@ -2144,7 +2144,7 @@ async function loadReturns(silent){
       <div class="rc-portals">${Object.values(d.stores).map(portalCard).join("")}
         <div class="rc-quick"><div class="rc-pn">Quick actions</div>
           <button class="btn sec" onclick="setView('returns_analytics')">📊 Return analytics</button>
-          <button class="btn sec" onclick="manualReturn()">➕ Manual return</button>
+          <button class="btn sec" onclick="manualReturn()">➕ Start a return</button>
           <button class="btn sec" onclick="retExceptions()">✨ Order exceptions</button>
           <a class="btn sec" href="/email-studio" target="_blank" rel="noopener">✉️ Customer emails</a>
           <button class="btn sec" onclick="retPoll(this)">↻ Check tracking</button>
@@ -2459,7 +2459,7 @@ async function exRemove(id,name){ if(!confirm("Remove the exception for "+name+"
   try{ const r=await api(`/api/returns/exceptions/${id}/remove`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); if(r.error)throw new Error(r.error); toast("Exception removed"); }catch(e){ toast(e.message,true); } retExceptions(); }
 // From a ticket's order panel: build the return here, label PDF rides on the next reply.
 function manualReturn(){
-  const n=prompt("Manual return — order number (e.g. LB191494):"); if(!n||!n.trim())return;
+  const n=prompt("Start a return — order number (e.g. LB191494):"); if(!n||!n.trim())return;
   returnModal({name:n.trim().replace(/^#/,"").toUpperCase()},true);
 }
 async function retTracking(id){
@@ -2473,7 +2473,7 @@ async function returnModal(order,manual){
   let p; try{ p=await api("/api/returns/order/"+encodeURIComponent(o.name)); if(p.error)throw new Error(p.error); }catch(e){ toast(e.message,true); return; }
   const op=p.options, ropts=p.reasons.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("");
   const m=document.createElement("div"); m.id="modal"; m.className="modal"; m.onclick=(e)=>{if(e.target===m)closeModal();};
-  m.innerHTML=`<div class="box"><h3>${manual?"Manual return":"Start a return"}</h3><div class="sub">${esc(p.order.name)}${p.order.email?" · "+esc(p.order.email):""} · ${op.window_days}-day window · ${op.fee_waived?"label fee waived (goodwill)":op.fee_mode==="flat"?`$${Number(op.label_fee).toFixed(2)} label fee off the refund`:"label fee = the label's price (based on weight) off the refund"}</div>
+  m.innerHTML=`<div class="box"><h3>Start a return</h3><div class="sub">${esc(p.order.name)}${p.order.email?" · "+esc(p.order.email):""} · ${op.window_days}-day window · ${op.fee_waived?"label fee waived (goodwill)":op.fee_mode==="flat"?`$${Number(op.label_fee).toFixed(2)} label fee off the refund`:"label fee = the label's price (based on weight) off the refund"}</div>
     ${(p.existing||[]).filter(r=>r.status!=="cancelled").map(r=>`<div class="warn" style="color:var(--ink);background:var(--panel2);border-color:var(--line)">Already has return ${esc(r.rma)} (${esc(RET_LABEL[r.status]||r.status)}): ${esc(r.items.map(i=>i.quantity+"× "+i.title).join(", "))}</div>`).join("")}
     ${p.items.map((it,n)=>`<div style="border-top:1px solid var(--line);padding:8px 0;margin-top:6px"><label class="chk" style="margin-top:0"><input type="checkbox" id="rt-${n}" ${it.returnable_qty>0?"":"disabled"}> <span><b>${esc(it.title)}</b> <span style="color:var(--muted)">${esc(it.variant||"")} · ${money(it.unit_price)}</span>${it.eligible?"":` <span class="chip skip">${esc(it.why||"not returnable")}</span>`}</span></label>
       <div class="grid3" style="grid-template-columns:70px 1fr"><select id="rtq-${n}">${Array.from({length:Math.max(1,it.returnable_qty)},(_,k)=>`<option>${k+1}</option>`).join("")}</select><select id="rtr-${n}">${ropts}</select></div></div>`).join("")||'<div class="empty">Nothing on this order can be returned (not shipped yet, or already returned).</div>'}

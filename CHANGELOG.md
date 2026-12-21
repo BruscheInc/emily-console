@@ -3,6 +3,9 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.94 — 2026-12-21
+- Returns: the "Manual return" button is now called "Start a return".
+
 ## 0.0.93 — 2026-12-21
 - Returns: new "Manual return" button (Returns page → Quick actions) for special cases. Enter any order number, pick items, reasons and refund type, with a policy override and a note for the team.
 - Return shipping choice on manual returns and on "Start return" from a ticket: send our prepaid label as usual, or let the customer ship it herself with her own carrier. Own shipping buys no label, charges no return shipping fee, and emails her our return address with her return number and a request to reply with tracking. Add her tracking on the return ("Add tracking"); Buzzin follows it and refunds when it arrives, or when the warehouse checks it in. Own-shipping returns aren't auto-closed for a missed drop-off.
