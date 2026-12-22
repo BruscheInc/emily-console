@@ -308,6 +308,7 @@ async function tick() {
     // 3. deliver due messages at the speed Amazon SES allows (a little under its per-second rate), for up to ~50 s per tick
     const L = await require("./mk-ses").limits().catch(() => null);
     const rate = Math.max(1, Math.floor(((L && L.per_second) || 10) * 0.9));
+    const SMS_PER_SECOND = Math.max(1, Number(process.env.SMS_PER_SECOND) || 3);
     const camps = {}, t0 = Date.now();
     const one = async (r) => {
       const c = camps[r.campaign_id] || (camps[r.campaign_id] = await get(r.campaign_id));
@@ -320,12 +321,14 @@ async function tick() {
     };
     while (Date.now() - t0 < 50e3) {
       // Take turns between campaigns sending at the same time, so a big email blast doesn't hold up a text campaign started a few minutes later.
-      const due = (await db(`SELECT * FROM (SELECT r.*, row_number() OVER (PARTITION BY r.campaign_id ORDER BY r.due_at) rn FROM mk_campaign_recipients r JOIN mk_campaigns c ON c.id=r.campaign_id AND c.status='sending'
+      const due = (await db(`SELECT * FROM (SELECT r.*, c.channel AS ch, row_number() OVER (PARTITION BY r.campaign_id ORDER BY r.due_at) rn FROM mk_campaign_recipients r JOIN mk_campaigns c ON c.id=r.campaign_id AND c.status='sending'
         WHERE r.status='queued' AND r.due_at <= now()) x WHERE rn <= $1 ORDER BY rn, due_at LIMIT $1`, [rate * 10])).rows;
       if (!due.length) break;
-      for (let k = 0; k < due.length && Date.now() - t0 < 50e3; k += rate) {
+      // Texts go out of a toll-free number, which carriers cap at about 3 a second — much slower than email.
+      const em = due.filter((r) => r.ch !== "sms"), sm = due.filter((r) => r.ch === "sms");
+      while ((em.length || sm.length) && Date.now() - t0 < 50e3) {
         const s0 = Date.now();
-        await Promise.all(due.slice(k, k + rate).map(one));
+        await Promise.all([...em.splice(0, rate), ...sm.splice(0, SMS_PER_SECOND)].map(one));
         const spent = Date.now() - s0; if (spent < 1000) await new Promise((ok) => setTimeout(ok, 1000 - spent));
       }
     }

@@ -109,7 +109,8 @@ async function updateUser(id, { name, role, active, password, by }) {
 /* ---------------- Postgres ---------------- */
 const DB_URL = process.env.DATABASE_URL || "";
 const DB_SSL = (/sslmode=require/i.test(DB_URL) || /rlwy\.net|amazonaws/i.test(DB_URL)) && !/\.railway\.internal/i.test(DB_URL);
-const pool = DB_URL ? new Pool({ connectionString: DB_URL, ssl: DB_SSL ? { rejectUnauthorized: false } : false }) : null;
+// 25 connections (pg's default is 10) so a fast email campaign doesn't starve tickets and the rest of the app.
+const pool = DB_URL ? new Pool({ connectionString: DB_URL, ssl: DB_SSL ? { rejectUnauthorized: false } : false, max: Number(process.env.DB_POOL_MAX) || 25 }) : null;
 async function db(q, params) {
   if (!pool) throw new Error("DATABASE_URL not set");
   const c = await pool.connect();

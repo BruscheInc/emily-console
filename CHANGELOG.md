@@ -3,6 +3,10 @@
 Every upload to the emily-console repo is one version. The number shows in the app next to the "Buzzin" name
 (top-left) and in the Railway boot log ("📨 Buzzin v3.0.0 on :8080"), so you can always tell which build is live.
 
+## 0.0.96 — 2026-12-22
+- Faster email campaigns: Amazon raised the account to 50 emails a second and 200,000 a day. Buzzin now sends up to 45 a second, and the database allows more connections at once (25, was 10) so the faster sends don't slow down the rest of Buzzin.
+- Text campaigns are paced at 3 texts a second, the limit for a toll-free number. Before, they shared the email pace and could be throttled.
+
 ## 0.0.95 — 2026-12-21
 - Start a return: opens a centered search window instead of the browser prompt. Find the order by number, customer name, email, phone or address across both stores, then click it to build the return.
 
